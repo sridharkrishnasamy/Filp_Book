@@ -1,0 +1,37 @@
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+ROOT_DIR = BACKEND_DIR.parent
+
+load_dotenv(BACKEND_DIR / ".env")
+
+
+def _parse_origins(raw: str) -> list[str]:
+    return [o.strip() for o in raw.split(",") if o.strip()]
+
+
+@dataclass
+class Settings:
+    mongo_uri: str = field(default_factory=lambda: os.getenv("MONGO_URI", ""))
+    db_name: str = field(default_factory=lambda: os.getenv("DB_NAME", "flipbook"))
+    cors_origins: list[str] = field(
+        default_factory=lambda: _parse_origins(
+            os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+        )
+    )
+    uploads_dir: Path = field(default_factory=lambda: BACKEND_DIR / "uploads")
+    templates_dir: Path = field(
+        default_factory=lambda: Path(
+            os.getenv("TEMPLATES_DIR", str(ROOT_DIR / "frontend" / "public" / "templates"))
+        )
+    )
+    max_upload_file_bytes: int = 20 * 1024 * 1024  # 20 MB per file
+    max_image_dim: int = 1600
+    max_pdf_pages: int = 60
+
+
+settings = Settings()
+settings.uploads_dir.mkdir(parents=True, exist_ok=True)
