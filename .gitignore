@@ -1,0 +1,32 @@
+# Purpose: Git ignore rules excluding secrets, virtual environments, node_modules, build outputs, and runtime uploads.
+# Current Status: Complete and active.
+# Updated: 2026-12-11
+
+# Environment & secrets
+.env
+backend/.env
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+**/.env
+**/venv/
+**/.venv/
+**/node_modules/
+**/__pycache__/
+**/dist/
+**/build/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+
+docs/*
+
+# Uploaded runtime files
+backend/uploads/*
+!backend/uploads/.gitkeep

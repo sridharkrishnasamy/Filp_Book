@@ -1,0 +1,301 @@
+/*
+ * Purpose: Global Tailwind directives, ruled-paper background, handmade template calibration, and print CSS.
+ * Current Status: Complete and bundled with Vite build.
+ * Updated: 2026-12-11
+ */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+.ruled-paper {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 27px,
+    #dfd3bc 27px,
+    #dfd3bc 28px
+  );
+  line-height: 28px;
+}
+
+.measure-box {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  width: 360px;
+  height: 480px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* ---- Flipbook base page ---- */
+.fb-page {
+  width: 100%;
+  height: 100%;
+  background: #fbf7ec;
+  color: #4a3626;
+  overflow: hidden;
+  position: relative;
+  background-size: 100% 100%;
+  background-position: center;
+  border: 1px solid #dfd3bc;
+}
+
+.fb-page .del-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 9999px;
+  background: #ba1a1a;
+  color: #fff;
+  opacity: 0.65;
+  z-index: 6;
+  line-height: 22px;
+  font-size: 14px;
+  border: 0;
+  cursor: pointer;
+}
+
+.fb-page .del-btn:hover {
+  opacity: 1;
+}
+
+.fb-page img.full-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #fff;
+}
+
+/* ---- StPageFlip (page-flip / react-pageflip) layout rules ---- */
+.stf__parent {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  transform: translateZ(0);
+  -ms-touch-action: pan-y;
+  touch-action: pan-y;
+}
+
+.stf__wrapper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.stf__parent canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  left: 0;
+  top: 0;
+}
+
+.stf__block {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  perspective: 2000px;
+}
+
+.stf__item {
+  display: none;
+  position: absolute;
+  transform-style: preserve-3d;
+}
+
+.stf__outerShadow,
+.stf__innerShadow,
+.stf__hardShadow,
+.stf__hardInnerShadow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+/* ---- Handmade photo template (user's cover.jpg / diary.jpg) ---- */
+.page-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.handmade {
+  container-type: size;
+  background-color: #f8f2e4;
+}
+
+.handmade .f {
+  position: absolute;
+  color: #4a3626;
+  font-family: "Caveat", cursive;
+  font-weight: 600;
+  z-index: 2;
+}
+
+.handmade .cover-title {
+  left: 16%;
+  width: 68%;
+  top: 28%;
+  height: 32%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-family: "Satisfy", cursive;
+  font-weight: 400;
+  font-size: 7.4cqh;
+  line-height: 1.18;
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
+
+.handmade .by {
+  left: 26.5%;
+  width: 47%;
+  bottom: 19.2%;
+  text-align: center;
+  font-family: "Satisfy", cursive;
+  font-weight: 400;
+  font-size: 3.6cqh;
+  line-height: 4cqh;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.handmade .date {
+  left: 14.5%;
+  top: 3.1%;
+  font-size: 3.1cqh;
+  line-height: 2.54cqh;
+  white-space: nowrap;
+}
+
+.handmade .ring {
+  position: absolute;
+  width: 2.8cqh;
+  height: 2.8cqh;
+  border: 0.22cqh solid #c9a24b;
+  border-radius: 52% 48% 50% 47%;
+  transform: translate(-50%, -50%) rotate(-6deg);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.handmade .icon-ring {
+  position: absolute;
+  width: 3.4cqh;
+  height: 3.4cqh;
+  border: 0.22cqh solid #c9a24b;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.handmade .contd {
+  right: 6%;
+  top: 16.5%;
+  font-size: 2.1cqh;
+  opacity: 0.72;
+  font-style: italic;
+}
+
+.handmade .body {
+  left: 12.6%;
+  top: calc(22.15% + var(--shift, 0cqh));
+  width: 81.5%;
+  height: 58.6%;
+  overflow: hidden;
+  font-size: 2.22cqh;
+  line-height: 2.54cqh;
+  word-spacing: 0.14em;
+  letter-spacing: 0.015em;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.handmade .grat {
+  left: 7.5%;
+  top: calc(85.4% + var(--shift, 0cqh));
+  width: 40%;
+  font-size: 2.6cqh;
+  line-height: 2.54cqh;
+  text-indent: 15.6cqw;
+  overflow: hidden;
+  max-height: 10.4%;
+}
+
+.handmade.end {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 4cqh "Satisfy", cursive;
+  color: #5b3f2e;
+  background-image: none;
+}
+
+/* ---- Extra themes ---- */
+.t-classic {
+  background: #fbf5e6;
+  color: #4a3626;
+}
+
+.t-night {
+  background: #1f1a17;
+  color: #f3eadf;
+  border-color: #4f433c;
+}
+
+.t-pastel {
+  background: #f3e5d4;
+  color: #4a3626;
+}
+
+.t-grid {
+  background: #ffffff;
+  color: #4a3626;
+  background-image: linear-gradient(#e7dfd2 1px, transparent 1px),
+    linear-gradient(90deg, #e7dfd2 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+@media print {
+  header,
+  aside,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+  }
+}

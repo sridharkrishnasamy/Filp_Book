@@ -1,0 +1,159 @@
+"""
+Purpose: FastAPI router for updating entries, attaching/removing entry photos, soft/hard deleting pages, and restoring deleted entries.
+Current Status: Complete and verified with pytest.
+Updated: 2026-12-11
+"""
+
+import datetime as dt
+from typing import Any
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+
+from app.config import settings
+from app.db import get_db, parse_object_id, serialize_doc
+from app.schemas import PageUpdate
+from app.services.uploads import IMG_EXT, delete_upload_file, save_image_bytes
+
+router = APIRouter(prefix="/api/pages", tags=["pages"])
+
+
+def _now_iso() -> str:
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+
+def _parse_page_date(raw_date: str) -> dt.date:
+    for fmt in ("%d/%m/%Y", "%Y-%m-%d"):
+        try:
+            return dt.datetime.strptime(raw_date.strip(), fmt).date()
+        except ValueError:
+            continue
+    raise HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail="Invalid date format. Expected DD/MM/YYYY or YYYY-MM-DD.",
+    )
+
+
+async def _require_page(db: Any, pid: str) -> dict[str, Any]:
+    oid = parse_object_id(pid)
+    if oid is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid page id")
+    page = await db.pages.find_one({"_id": oid})
+    if not page:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Page not found")
+    return page
+
+
+@router.patch("/{pid}")
+async def update_page(
+    pid: str, payload: PageUpdate, db: Any = Depends(get_db)
+) -> dict[str, Any]:
+    page = await _require_page(db, pid)
+    data = payload.model_dump(exclude_unset=True)
+    upd: dict[str, Any] = {}
+
+    if "date" in data and data["date"] is not None:
+        parsed = _parse_page_date(data["date"])
+        upd["date"] = parsed.strftime("%d/%m/%Y")
+        if "day" not in data and not payload.clear_day:
+            upd["day"] = parsed.weekday()
+
+    if payload.clear_day:
+        upd["day"] = None
+    elif "day" in data:
+        upd["day"] = data["day"]
+
+    if "text" in data and data["text"] is not None:
+        upd["text"] = data["text"]
+    if "mood" in data:
+        upd["mood"] = data["mood"] or None
+    if "weather" in data:
+        upd["weather"] = data["weather"] or None
+    if "grateful" in data:
+        cleaned_grat = (data["grateful"] or "").strip()
+        upd["grateful"] = cleaned_grat or None
+
+    if upd:
+        await db.pages.update_one({"_id": page["_id"]}, {"$set": upd})
+        await db.books.update_one(
+            {"_id": page["book_id"]}, {"$set": {"updated": _now_iso()}}
+        )
+
+    fresh = await db.pages.find_one({"_id": page["_id"]})
+    return {"ok": True, "page": serialize_doc(fresh)}
+
+
+@router.post("/{pid}/photo")
+async def attach_page_photo(
+    pid: str, file: UploadFile = File(...), db: Any = Depends(get_db)
+) -> dict[str, Any]:
+    page = await _require_page(db, pid)
+    filename = file.filename or "photo.jpg"
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if ext not in IMG_EXT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported photo format. Use png, jpg, jpeg, webp, or gif.",
+        )
+
+    raw = await file.read()
+    if not raw or len(raw) > settings.max_upload_file_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Photo is empty or exceeds size limit.",
+        )
+
+    try:
+        out_name = await save_image_bytes(raw, settings.uploads_dir, ext)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    delete_upload_file(page.get("photo_url"), settings.uploads_dir)
+    photo_url = f"/uploads/{out_name}"
+    await db.pages.update_one({"_id": page["_id"]}, {"$set": {"photo_url": photo_url}})
+    await db.books.update_one({"_id": page["book_id"]}, {"$set": {"updated": _now_iso()}})
+    fresh = await db.pages.find_one({"_id": page["_id"]})
+    return {"ok": True, "page": serialize_doc(fresh)}
+
+
+@router.delete("/{pid}/photo")
+async def remove_page_photo(pid: str, db: Any = Depends(get_db)) -> dict[str, Any]:
+    page = await _require_page(db, pid)
+    delete_upload_file(page.get("photo_url"), settings.uploads_dir)
+    await db.pages.update_one({"_id": page["_id"]}, {"$set": {"photo_url": None}})
+    fresh = await db.pages.find_one({"_id": page["_id"]})
+    return {"ok": True, "page": serialize_doc(fresh)}
+
+
+@router.delete("/{pid}")
+async def delete_page(
+    pid: str, soft: bool = Query(default=False), db: Any = Depends(get_db)
+) -> dict[str, Any]:
+    page = await _require_page(db, pid)
+
+    if soft:
+        await db.pages.update_one({"_id": page["_id"]}, {"$set": {"deleted": True}})
+        await db.books.update_one(
+            {"_id": page["book_id"]}, {"$set": {"updated": _now_iso()}}
+        )
+        return {"ok": True, "soft_deleted": True}
+
+    if page.get("type") == "image":
+        delete_upload_file(page.get("url"), settings.uploads_dir)
+    delete_upload_file(page.get("photo_url"), settings.uploads_dir)
+
+    await db.pages.delete_one({"_id": page["_id"]})
+    await db.books.update_one(
+        {"_id": page["book_id"]}, {"$set": {"updated": _now_iso()}}
+    )
+    return {"ok": True, "soft_deleted": False}
+
+
+@router.post("/{pid}/restore")
+async def restore_page(pid: str, db: Any = Depends(get_db)) -> dict[str, Any]:
+    page = await _require_page(db, pid)
+    await db.pages.update_one({"_id": page["_id"]}, {"$set": {"deleted": False}})
+    await db.books.update_one(
+        {"_id": page["book_id"]}, {"$set": {"updated": _now_iso()}}
+    )
+    fresh = await db.pages.find_one({"_id": page["_id"]})
+    return {"ok": True, "page": serialize_doc(fresh)}

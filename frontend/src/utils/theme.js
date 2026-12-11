@@ -1,0 +1,131 @@
+/*
+ * Purpose: Theme metadata, template labels, date formatting, byte formatting, and relative timestamp helpers.
+ * Current Status: Complete and verified with Vitest & Vite build.
+ * Updated: 2026-12-11
+ */
+
+export const TEMPLATE_META = {
+  "theme:cream": {
+    label: "Cream leaves",
+    icon: "eco",
+    cardBg: "bg-light-surface-container-low",
+    cardBorder: "border-light-outline-variant",
+    titleText: "text-light-primary",
+    subText: "text-light-on-surface-variant",
+    iconColor: "text-sage",
+  },
+  "theme:handmade": {
+    label: "Hand-made photo",
+    icon: "auto_stories",
+    cardBg: "bg-light-surface-container-low",
+    cardBorder: "border-light-outline-variant",
+    titleText: "text-light-primary",
+    subText: "text-light-on-surface-variant",
+    iconColor: "text-leather",
+  },
+  "theme:classic": {
+    label: "Classic parchment",
+    icon: "menu_book",
+    cardBg: "bg-[#fbf5e6]",
+    cardBorder: "border-light-outline-variant",
+    titleText: "text-light-primary",
+    subText: "text-light-on-surface-variant",
+    iconColor: "text-leather",
+  },
+  "theme:night": {
+    label: "Night sky",
+    icon: "dark_mode",
+    cardBg: "bg-candlelight",
+    cardBorder: "border-dark-outline-variant",
+    titleText: "text-dark-on-surface",
+    subText: "text-dark-on-surface-variant",
+    iconColor: "text-dark-tertiary",
+  },
+  "theme:pastel": {
+    label: "Blush bloom",
+    icon: "local_florist",
+    cardBg: "bg-light-primary-container",
+    cardBorder: "border-light-outline-variant",
+    titleText: "text-light-primary",
+    subText: "text-light-on-surface-variant",
+    iconColor: "text-light-primary",
+  },
+  "theme:grid": {
+    label: "Bullet grid",
+    icon: "grid_on",
+    cardBg: "bg-light-surface-container-lowest",
+    cardBorder: "border-light-outline-variant",
+    titleText: "text-light-on-surface",
+    subText: "text-light-on-surface-variant",
+    iconColor: "text-light-on-surface-variant",
+  },
+};
+
+export function getTemplateLabel(tpl, catalog = []) {
+  if (!tpl) return "Cream leaves";
+  if (TEMPLATE_META[tpl]) return TEMPLATE_META[tpl].label;
+  const found = catalog.find((item) => item.id === tpl);
+  if (found?.name) return found.name;
+  if (tpl.startsWith("custom:")) {
+    return tpl.slice(7).replace(/-[a-f0-9]{6}$/i, "").replace(/-/g, " ");
+  }
+  if (tpl.startsWith("img:")) return tpl.slice(4);
+  return tpl;
+}
+
+export function findTemplateDef(tpl, catalog = []) {
+  if (!tpl) return null;
+  return catalog.find((item) => item.id === tpl) || null;
+}
+
+export function getTemplateMeta(tpl) {
+  return TEMPLATE_META[tpl] || TEMPLATE_META["theme:cream"];
+}
+
+export const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+export const SHORT_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+export const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
+
+export function formatSidebarDate(dateStr, dayIdx) {
+  if (!dateStr) return "Entry";
+  const parts = dateStr.split("/");
+  if (parts.length === 3) {
+    const dayNum = Number.parseInt(parts[0], 10);
+    const monthNum = Number.parseInt(parts[1], 10);
+    const mon = SHORT_MONTHS[monthNum - 1] || parts[1];
+    const wd = dayIdx !== null && dayIdx !== undefined ? SHORT_DAYS[dayIdx] || "" : "";
+    return `${dayNum} ${mon}${wd ? ` ${wd}` : ""}`;
+  }
+  return dateStr;
+}
+
+export function formatBytes(bytes) {
+  if (!bytes || bytes <= 0) return "0 MB";
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function formatRelativeDate(isoStr) {
+  if (!isoStr) return "just now";
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return "recently";
+  const diffDays = Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays <= 0) return "edited today";
+  if (diffDays === 1) return "yesterday";
+  if (diffDays < 7) return `${diffDays} days ago`;
+  return d.toLocaleDateString();
+}

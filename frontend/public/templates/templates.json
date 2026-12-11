@@ -1,0 +1,49 @@
+[
+  {
+    "id": "custom:srii-37789e",
+    "name": "Srii",
+    "kind": "both",
+    "builtin": false,
+    "cover_image": "/templates/332f3f8647e94da8a639a40d44273df4.jpg",
+    "page_image": "/templates/332f3f8647e94da8a639a40d44273df4.jpg",
+    "is_dark": false,
+    "ink_color": "#4A3626",
+    "paper_hex": "#fbf8ec",
+    "has_center_art": true,
+    "fields": {
+      "title": {
+        "enabled": false,
+        "x": 14,
+        "y": 62,
+        "w": 72,
+        "align": "center"
+      },
+      "author": {
+        "enabled": true,
+        "x": 20,
+        "y": 73,
+        "w": 60,
+        "align": "center"
+      },
+      "date": {
+        "enabled": true,
+        "x": 10,
+        "y": 6,
+        "w": 48
+      },
+      "body": {
+        "enabled": true,
+        "x": 10,
+        "y": 17,
+        "w": 80,
+        "h": 64
+      },
+      "grateful": {
+        "enabled": true,
+        "x": 10,
+        "y": 86,
+        "w": 80
+      }
+    }
+  }
+]

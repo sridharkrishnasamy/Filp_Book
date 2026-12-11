@@ -1,0 +1,325 @@
+"""
+Purpose: Render all pages of a Flipbook Diary (cover, diary pages with template overlays, images, text, back cover) into a multi-page PDF.
+Current Status: Complete and ready for /api/books/{bid}/export-pdf.
+Updated: 2026-12-11
+"""
+
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageDraw, ImageFont
+import pymupdf
+
+from app.config import settings
+
+PAGE_W = 768
+PAGE_H = 1024
+
+DAYX = [72.4, 76.04, 79.62, 83.14, 86.39, 89.71, 93.1]
+WEATHERX = {"sunny": 79.17, "cloudy": 83.79, "rainy": 88.35, "windy": 92.58}
+MOODX = {"happy": 63.74, "calm": 69.34, "sad": 74.93, "tired": 80.6}
+
+
+def _load_font(rel_path: str, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    candidate = settings.fontsource_dir / rel_path
+    if candidate.is_file():
+        try:
+            return ImageFont.truetype(str(candidate), size)
+        except Exception:
+            pass
+    win_arial = Path("C:/Windows/Fonts/arial.ttf")
+    if win_arial.is_file():
+        try:
+            return ImageFont.truetype(str(win_arial), size)
+        except Exception:
+            pass
+    return ImageFont.load_default()
+
+
+def _handwriting_font(font_name: str, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    mapping = {
+        "Caveat": "caveat/files/caveat-latin-600-normal.woff",
+        "Patrick Hand": "patrick-hand/files/patrick-hand-latin-400-normal.woff",
+        "Kalam": "kalam/files/kalam-latin-400-normal.woff",
+    }
+    return _load_font(mapping.get(font_name, mapping["Caveat"]), size)
+
+
+def _display_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    return _load_font("satisfy/files/satisfy-latin-400-normal.woff", size)
+
+
+def _ui_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    return _load_font("nunito/files/nunito-latin-600-normal.woff", size)
+
+
+def _wrap_lines(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.ImageFont,
+    max_width: int,
+) -> list[str]:
+    lines: list[str] = []
+    for para in (text or "").splitlines():
+        if not para.strip():
+            lines.append("")
+            continue
+        words = para.split(" ")
+        cur = ""
+        for word in words:
+            test = f"{cur} {word}".strip() if cur else word
+            if draw.textlength(test, font=font) <= max_width:
+                cur = test
+            else:
+                if cur:
+                    lines.append(cur)
+                # Split very long unspaced words cleanly
+                while draw.textlength(word, font=font) > max_width and len(word) > 1:
+                    cut = len(word) - 1
+                    while cut > 1 and draw.textlength(word[:cut], font=font) > max_width:
+                        cut -= 1
+                    lines.append(word[:cut])
+                    word = word[cut:]
+                cur = word
+        if cur:
+            lines.append(cur)
+    return lines or [""]
+
+
+def _draw_circle(draw: ImageDraw.ImageDraw, cx_pct: float, cy_pct: float, r_px: int, color: str) -> None:
+    cx = int(PAGE_W * cx_pct / 100.0)
+    cy = int(PAGE_H * cy_pct / 100.0)
+    draw.ellipse([cx - r_px, cy - r_px, cx + r_px, cy + r_px], outline=color, width=3)
+
+
+def _theme_colors(template: str) -> tuple[str, str, str]:
+    if template == "theme:night":
+        return "#1F1A17", "#F3EADF", "#D1C2B4"
+    if template == "theme:pastel":
+        return "#F3E5D4", "#6B3E26", "#73594C"
+    if template == "theme:grid":
+        return "#FFFFFF", "#4A3626", "#73594C"
+    return "#FBF7EC", "#6B3E26", "#73594C"
+
+
+def _render_cover(book: dict[str, Any], is_back: bool = False) -> Image.Image:
+    template = book.get("template") or "theme:cream"
+    title = book.get("title") or "My Diary"
+    author = (book.get("author") or "").strip()
+
+    cover_jpg = settings.assets_dir / "cover.jpg"
+    if template in {"theme:cream", "theme:handmade"} and cover_jpg.is_file() and not is_back:
+        with Image.open(cover_jpg) as raw:
+            im = raw.convert("RGB").resize((PAGE_W, PAGE_H), Image.Resampling.LANCZOS)
+        draw = ImageDraw.Draw(im)
+        if title:
+            t_size = 64 if len(title) <= 16 else (50 if len(title) <= 30 else 38)
+            t_font = _display_font(t_size)
+            t_lines = _wrap_lines(draw, title, t_font, int(PAGE_W * 0.66))
+            line_h = int(t_size * 1.25)
+            start_y = int(PAGE_H * 0.43 - (len(t_lines) * line_h) / 2)
+            for idx_l, t_line in enumerate(t_lines[:3]):
+                ttw = draw.textlength(t_line, font=t_font)
+                tx = (PAGE_W - ttw) / 2
+                draw.text((tx, start_y + idx_l * line_h), t_line, fill="#4A3626", font=t_font)
+        if author:
+            size = 38 if len(author) <= 18 else (30 if len(author) <= 28 else 22)
+            font = _display_font(size)
+            tw = draw.textlength(author, font=font)
+            x = PAGE_W * 0.265 + (PAGE_W * 0.47 - tw) / 2
+            y = PAGE_H * 0.765
+            draw.text((x, y), author, fill="#4A3626", font=font)
+        return im
+
+    bg, fg, sub = _theme_colors(template)
+    im = Image.new("RGB", (PAGE_W, PAGE_H), bg)
+    draw = ImageDraw.Draw(im)
+    draw.rectangle([28, 28, PAGE_W - 28, PAGE_H - 28], outline="#DFD3BC", width=2)
+
+    title_font = _display_font(54)
+    sub_font = _handwriting_font(book.get("font") or "Caveat", 30)
+    label_font = _ui_font(18)
+
+    heading = "The End" if is_back else title
+    tw = draw.textlength(heading, font=title_font)
+    draw.text(((PAGE_W - tw) / 2, PAGE_H * 0.39), heading, fill=fg, font=title_font)
+    draw.line([(PAGE_W * 0.42, PAGE_H * 0.49), (PAGE_W * 0.58, PAGE_H * 0.49)], fill="#DFD3BC", width=2)
+
+    sub_text = title if is_back else (f"By: {author}" if author else "")
+    if sub_text:
+        sw = draw.textlength(sub_text, font=sub_font)
+        draw.text(((PAGE_W - sw) / 2, PAGE_H * 0.53), sub_text, fill=sub, font=sub_font)
+
+    if not is_back:
+        footer = f"Theme: {template.replace('theme:', '').title()}"
+        fw = draw.textlength(footer, font=label_font)
+        draw.text(((PAGE_W - fw) / 2, PAGE_H * 0.90), footer, fill=sub, font=label_font)
+    return im
+
+
+def _render_diary_pages(book: dict[str, Any], page: dict[str, Any]) -> list[Image.Image]:
+    template = book.get("template") or "theme:cream"
+    font_name = book.get("font") or "Caveat"
+    diary_jpg = settings.assets_dir / "diary.jpg"
+    use_diary_template = template in {"theme:cream", "theme:handmade"} and diary_jpg.is_file()
+
+    bg, fg, sub = _theme_colors(template)
+    body_font = _handwriting_font(font_name, 22)
+    date_font = _handwriting_font(font_name, 26)
+    grat_font = _handwriting_font(font_name, 21)
+    ui_font = _ui_font(16)
+
+    scratch = Image.new("RGB", (PAGE_W, PAGE_H), bg)
+    sdraw = ImageDraw.Draw(scratch)
+    body_x = int(PAGE_W * 0.128)
+    body_w = int(PAGE_W * 0.81)
+    all_lines = _wrap_lines(sdraw, page.get("text") or "", body_font, body_w)
+
+    lines_per_page = 22
+    chunks = [all_lines[i : i + lines_per_page] for i in range(0, len(all_lines), lines_per_page)] or [[""]]
+
+    rendered: list[Image.Image] = []
+    for idx, chunk_lines in enumerate(chunks):
+        if use_diary_template:
+            with Image.open(diary_jpg) as raw:
+                im = raw.convert("RGB").resize((PAGE_W, PAGE_H), Image.Resampling.LANCZOS)
+            draw = ImageDraw.Draw(im)
+            ink = "#4A3626"
+
+            # Date & continuation
+            date_str = page.get("date") or ""
+            if idx > 0:
+                date_str = f"{date_str} (contd.)".strip()
+            draw.text((int(PAGE_W * 0.145), int(PAGE_H * 0.032)), date_str, fill=ink, font=date_font)
+
+            # Day circle
+            day = page.get("day")
+            if isinstance(day, int) and 0 <= day < len(DAYX):
+                _draw_circle(draw, DAYX[day], 5.37, 13, "#C9A24B")
+
+            # Weather circle
+            weather = page.get("weather")
+            if weather in WEATHERX:
+                _draw_circle(draw, WEATHERX[weather], 8.64, 15, "#C9A24B")
+
+            # Mood circle
+            mood = page.get("mood")
+            if mood in MOODX:
+                _draw_circle(draw, MOODX[mood], 87.06, 17, "#C9A24B")
+
+            # Ruled lines start on line 2 (226px, below "Today's Reflections & Memories")
+            y = 226
+            for line in chunk_lines:
+                draw.text((body_x, y), line, fill=ink, font=body_font)
+                y += 26
+
+            # Attached photo on first chunk
+            if idx == 0 and page.get("photo_url"):
+                fname = page["photo_url"].removeprefix("/uploads/").strip("/")
+                p_path = (settings.uploads_dir / fname).resolve()
+                if p_path.parent == settings.uploads_dir.resolve() and p_path.is_file():
+                    with Image.open(p_path) as att:
+                        att_rgb = att.convert("RGB")
+                        att_rgb.thumbnail((150, 150), Image.Resampling.LANCZOS)
+                        im.paste(att_rgb, (PAGE_W - att_rgb.width - 52, int(PAGE_H * 0.64)))
+
+            # Grateful text
+            grat = page.get("grateful") if page.get("grateful") is not None else (book.get("grateful") or "")
+            if grat:
+                grat_lines = _wrap_lines(draw, grat, grat_font, int(PAGE_W * 0.39))
+                gy = int(PAGE_H * 0.854)
+                for g_idx, g_line in enumerate(grat_lines[:3]):
+                    gx = int(PAGE_W * (0.235 if g_idx == 0 else 0.075))
+                    draw.text((gx, gy), g_line, fill=ink, font=grat_font)
+                    gy += 26
+        else:
+            im = Image.new("RGB", (PAGE_W, PAGE_H), bg)
+            draw = ImageDraw.Draw(im)
+            draw.rectangle([28, 28, PAGE_W - 28, PAGE_H - 28], outline="#DFD3BC", width=1)
+            date_str = page.get("date") or ""
+            if idx > 0:
+                date_str = f"{date_str} (contd.)"
+            draw.text((48, 48), date_str, fill=fg, font=date_font)
+            draw.line([(48, 92), (PAGE_W - 48, 92)], fill="#DFD3BC", width=2)
+
+            y = 112
+            for line in chunk_lines:
+                draw.text((48, y), line, fill=fg, font=body_font)
+                y += 30
+
+            grat = page.get("grateful") if page.get("grateful") is not None else (book.get("grateful") or "")
+            if grat:
+                draw.line([(48, PAGE_H - 96), (PAGE_W - 48, PAGE_H - 96)], fill="#DFD3BC", width=1)
+                draw.text((48, PAGE_H - 78), f"Grateful for: {grat}", fill=sub, font=ui_font)
+
+        rendered.append(im)
+    return rendered
+
+
+def _render_image_page(page: dict[str, Any]) -> Image.Image:
+    im = Image.new("RGB", (PAGE_W, PAGE_H), "#FFFFFF")
+    url = page.get("url") or ""
+    if url.startswith("/uploads/"):
+        fname = url.removeprefix("/uploads/").strip("/")
+        p_path = (settings.uploads_dir / fname).resolve()
+        if p_path.parent == settings.uploads_dir.resolve() and p_path.is_file():
+            with Image.open(p_path) as pic:
+                pic_rgb = pic.convert("RGB")
+                pic_rgb.thumbnail((PAGE_W - 48, PAGE_H - 48), Image.Resampling.LANCZOS)
+                x = (PAGE_W - pic_rgb.width) // 2
+                y = (PAGE_H - pic_rgb.height) // 2
+                im.paste(pic_rgb, (x, y))
+    return im
+
+
+def _render_text_page(book: dict[str, Any], page: dict[str, Any]) -> Image.Image:
+    template = book.get("template") or "theme:cream"
+    bg, fg, _ = _theme_colors(template)
+    im = Image.new("RGB", (PAGE_W, PAGE_H), bg)
+    draw = ImageDraw.Draw(im)
+    font = _ui_font(20)
+    lines = _wrap_lines(draw, page.get("text") or "", font, PAGE_W - 96)
+    y = 56
+    for line in lines[:28]:
+        draw.text((48, y), line, fill=fg, font=font)
+        y += 30
+    return im
+
+
+def build_book_pdf_bytes(book: dict[str, Any], pages: list[dict[str, Any]]) -> bytes:
+    """Render cover, all book pages, odd-page filler, and back cover into a PDF byte buffer."""
+    images: list[Image.Image] = [_render_cover(book, is_back=False)]
+    inner_images: list[Image.Image] = []
+
+    for page in pages:
+        ptype = page.get("type")
+        if ptype == "image":
+            inner_images.append(_render_image_page(page))
+        elif ptype == "text":
+            inner_images.append(_render_text_page(book, page))
+        else:
+            inner_images.extend(_render_diary_pages(book, page))
+
+    if len(inner_images) % 2 == 1:
+        diary_jpg = settings.assets_dir / "diary.jpg"
+        if (book.get("template") in {"theme:cream", "theme:handmade"}) and diary_jpg.is_file():
+            with Image.open(diary_jpg) as raw:
+                inner_images.append(raw.convert("RGB").resize((PAGE_W, PAGE_H), Image.Resampling.LANCZOS))
+        else:
+            bg, _, _ = _theme_colors(book.get("template") or "theme:cream")
+            inner_images.append(Image.new("RGB", (PAGE_W, PAGE_H), bg))
+
+    images.extend(inner_images)
+    images.append(_render_cover(book, is_back=True))
+
+    pdf = pymupdf.open()
+    try:
+        for img in images:
+            buf = BytesIO()
+            img.save(buf, format="JPEG", quality=88)
+            pdf_page = pdf.new_page(width=420, height=560)  # A5-like 3:4 points
+            pdf_page.insert_image(pdf_page.rect, stream=buf.getvalue())
+        return pdf.tobytes()
+    finally:
+        pdf.close()

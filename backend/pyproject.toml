@@ -1,0 +1,8 @@
+# Purpose: Pytest configuration setting backend root pythonpath and asyncio fixture loop scope.
+# Current Status: Complete and active.
+# Updated: 2026-12-11
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
