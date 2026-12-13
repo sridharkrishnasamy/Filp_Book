@@ -154,10 +154,13 @@ export function restorePage(pageId) {
   });
 }
 
-export function createShareLink(bookId) {
-  return requestJson(`/api/books/${encodeURIComponent(bookId)}/share`, {
-    method: "POST",
-  });
+export function createShareLink(bookId, canEdit) {
+  const options = { method: "POST" };
+  if (typeof canEdit === "boolean") {
+    options.headers = { "Content-Type": "application/json" };
+    options.body = JSON.stringify({ can_edit: canEdit });
+  }
+  return requestJson(`/api/books/${encodeURIComponent(bookId)}/share`, options);
 }
 
 export function revokeShareLink(bookId) {
@@ -170,12 +173,87 @@ export function getSharedBook(token) {
   return requestJson(`/api/shared/${encodeURIComponent(token)}`);
 }
 
+export function updateSharedBook(token, payload) {
+  return requestJson(`/api/shared/${encodeURIComponent(token)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function addSharedDiaryEntry(token, payload) {
+  return requestJson(`/api/shared/${encodeURIComponent(token)}/diary`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateSharedPage(token, pageId, payload) {
+  return requestJson(
+    `/api/shared/${encodeURIComponent(token)}/pages/${encodeURIComponent(pageId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function attachSharedPagePhoto(token, pageId, file) {
+  const fd = new FormData();
+  fd.append("file", file);
+  return requestJson(
+    `/api/shared/${encodeURIComponent(token)}/pages/${encodeURIComponent(pageId)}/photo`,
+    {
+      method: "POST",
+      body: fd,
+    }
+  );
+}
+
+export function removeSharedPagePhoto(token, pageId) {
+  return requestJson(
+    `/api/shared/${encodeURIComponent(token)}/pages/${encodeURIComponent(pageId)}/photo`,
+    {
+      method: "DELETE",
+    }
+  );
+}
+
+export function deleteSharedPage(token, pageId, { soft = false } = {}) {
+  const qs = soft ? "?soft=true" : "";
+  return requestJson(
+    `/api/shared/${encodeURIComponent(token)}/pages/${encodeURIComponent(pageId)}${qs}`,
+    {
+      method: "DELETE",
+    }
+  );
+}
+
+export function restoreSharedPage(token, pageId) {
+  return requestJson(
+    `/api/shared/${encodeURIComponent(token)}/pages/${encodeURIComponent(pageId)}/restore`,
+    {
+      method: "POST",
+    }
+  );
+}
+
 export function getExportBackupUrl(bookId) {
   return `/api/books/${encodeURIComponent(bookId)}/export`;
 }
 
 export function getExportPdfUrl(bookId) {
   return `/api/books/${encodeURIComponent(bookId)}/export-pdf`;
+}
+
+export function getSharedExportBackupUrl(token) {
+  return `/api/shared/${encodeURIComponent(token)}/export`;
+}
+
+export function getSharedExportPdfUrl(token) {
+  return `/api/shared/${encodeURIComponent(token)}/export-pdf`;
 }
 
 export function uploadFiles(bookId, files, onProgress) {

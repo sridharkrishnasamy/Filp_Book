@@ -8,26 +8,38 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom";
 import {
   addDiaryEntry,
+  addSharedDiaryEntry,
   attachPagePhoto,
+  attachSharedPagePhoto,
   createShareLink,
   deleteBook,
   deletePage,
+  deleteSharedPage,
   getBook,
   getExportBackupUrl,
   getExportPdfUrl,
+  getSharedBook,
+  getSharedExportBackupUrl,
+  getSharedExportPdfUrl,
   getTemplatesCatalog,
   listTemplates,
   removePagePhoto,
+  removeSharedPagePhoto,
   restorePage,
+  restoreSharedPage,
   revokeShareLink,
   updateBook,
   updatePage,
+  updateSharedBook,
+  updateSharedPage,
 } from "../api/client";
 import CoverPage from "../components/CoverPage";
 import Flipbook, { buildFlipbookLayout } from "../components/Flipbook";
 import MobileNav from "../components/MobileNav";
 import {
+  BACK_PHRASE_PRESETS,
   DAY_LETTERS,
+  FONT_SIZE_OPTIONS,
   findTemplateDef,
   formatSidebarDate,
   getTemplateLabel,
@@ -56,8 +68,9 @@ function todayDDMMYYYY() {
   return `${dd}/${mm}/${d.getFullYear()}`;
 }
 
-export default function EditorPage() {
+export default function EditorPage({ sharedToken = null } = {}) {
   const { bookId } = useParams();
+  const isSharedMode = Boolean(sharedToken);
   const navigate = useNavigate();
   const photoInputRef = useRef(null);
 
@@ -95,11 +108,16 @@ export default function EditorPage() {
   const [bookTitle, setBookTitle] = useState("");
   const [bookAuthor, setBookAuthor] = useState("");
   const [bookGrateful, setBookGrateful] = useState("");
+  const [bookFontSize, setBookFontSize] = useState("normal");
+  const [bookBackText, setBookBackText] = useState("The End");
+  const [bookBackFontSize, setBookBackFontSize] = useState("large");
+  const [coverPreviewSide, setCoverPreviewSide] = useState("front");
 
   // Modals & toast
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [shareToken, setShareToken] = useState(null);
+  const [shareCanEdit, setShareCanEdit] = useState(false);
   const [confirmDeleteBook, setConfirmDeleteBook] = useState(false);
   const [pendingAction, setPendingAction] = useState(null); // fn to run after unsaved prompt
   const [toast, setToast] = useState(null);
@@ -119,7 +137,7 @@ export default function EditorPage() {
     async (selectFirstIfUnset = false) => {
       try {
         const [detail, tplList, tplCatalog] = await Promise.all([
-          getBook(bookId),
+          isSharedMode ? getSharedBook(sharedToken) : getBook(bookId),
           listTemplates().catch(() => []),
           getTemplatesCatalog().catch(() => []),
         ]);
@@ -128,7 +146,11 @@ export default function EditorPage() {
         setBookTitle(detail.book.title || "");
         setBookAuthor(detail.book.author || "");
         setBookGrateful(detail.book.grateful || "");
+        setBookFontSize(detail.book.font_size || "normal");
+        setBookBackText(detail.book.back_text || "The End");
+        setBookBackFontSize(detail.book.back_font_size || "large");
         setShareToken(detail.book.share_token || null);
+        setShareCanEdit(Boolean(detail.book.share_can_edit));
 
         const builtinList = tplList.filter((t) => t.startsWith("theme:"));
         if (builtinList.length) setTemplates(builtinList);
@@ -146,7 +168,7 @@ export default function EditorPage() {
         setLoading(false);
       }
     },
-    [bookId]
+    [bookId, isSharedMode, sharedToken]
   );
 
   useEffect(() => {
@@ -187,9 +209,20 @@ export default function EditorPage() {
     return (
       bookTitle !== (book.title || "") ||
       bookAuthor !== (book.author || "") ||
-      bookGrateful !== (book.grateful || "")
+      bookGrateful !== (book.grateful || "") ||
+      bookFontSize !== (book.font_size || "normal") ||
+      bookBackText !== (book.back_text || "The End") ||
+      bookBackFontSize !== (book.back_font_size || "large")
     );
-  }, [book, bookTitle, bookAuthor, bookGrateful]);
+  }, [
+    book,
+    bookTitle,
+    bookAuthor,
+    bookGrateful,
+    bookFontSize,
+    bookBackText,
+    bookBackFontSize,
+  ]);
 
   const isEntryDirty = useMemo(() => {
     if (selectedPage) {
@@ -291,6 +324,9 @@ export default function EditorPage() {
         title: bookTitle.trim(),
         author: bookAuthor.trim(),
         grateful: bookGrateful,
+        font_size: bookFontSize,
+        back_text: bookBackText.trim() || "The End",
+        back_font_size: bookBackFontSize,
       });
     }
     if (isEntryDirty) {
@@ -300,7 +336,7 @@ export default function EditorPage() {
       }
       setSaveState("Saving...");
       if (selectedPage) {
-        const res = await updatePage(selectedPage.id, {
+        const pagePayload = {
           date: editDate,
           day: editDay,
           clear_day: editDay === null,
@@ -308,19 +344,25 @@ export default function EditorPage() {
           mood: editMood || "",
           weather: editWeather || "",
           grateful: editGrateful,
-        });
+        };
+        const res = isSharedMode
+          ? await updateSharedPage(sharedToken, selectedPage.id, pagePayload)
+          : await updatePage(selectedPage.id, pagePayload);
         setPages((prev) =>
           prev.map((p) => (p.id === selectedPage.id ? res.page : p))
         );
       } else {
-        const res = await addDiaryEntry(bookId, {
+        const entryPayload = {
           date: editDate,
           day: editDay,
           text: editText,
           mood: editMood || null,
           weather: editWeather || null,
           grateful: editGrateful.trim() || null,
-        });
+        };
+        const res = isSharedMode
+          ? await addSharedDiaryEntry(sharedToken, entryPayload)
+          : await addDiaryEntry(bookId, entryPayload);
         await loadBook(false);
         setSelectedPageId(res.page.id);
       }
@@ -334,6 +376,9 @@ export default function EditorPage() {
       setBookTitle(book.title || "");
       setBookAuthor(book.author || "");
       setBookGrateful(book.grateful || "");
+      setBookFontSize(book.font_size || "normal");
+      setBookBackText(book.back_text || "The End");
+      setBookBackFontSize(book.back_font_size || "large");
     }
     resetEntryForm(selectedPage);
   };
@@ -364,7 +409,7 @@ export default function EditorPage() {
     setSaveState("Saving...");
     try {
       if (selectedPage) {
-        const res = await updatePage(selectedPage.id, {
+        const pagePayload = {
           date: editDate,
           day: editDay,
           clear_day: editDay === null,
@@ -372,20 +417,26 @@ export default function EditorPage() {
           mood: editMood || "",
           weather: editWeather || "",
           grateful: editGrateful,
-        });
+        };
+        const res = isSharedMode
+          ? await updateSharedPage(sharedToken, selectedPage.id, pagePayload)
+          : await updatePage(selectedPage.id, pagePayload);
         setPages((prev) =>
           prev.map((p) => (p.id === selectedPage.id ? res.page : p))
         );
         showToast("Entry saved");
       } else {
-        const res = await addDiaryEntry(bookId, {
+        const entryPayload = {
           date: editDate,
           day: editDay,
           text: editText,
           mood: editMood || null,
           weather: editWeather || null,
           grateful: editGrateful.trim() || null,
-        });
+        };
+        const res = isSharedMode
+          ? await addSharedDiaryEntry(sharedToken, entryPayload)
+          : await addDiaryEntry(bookId, entryPayload);
         await loadBook(false);
         setSelectedPageId(res.page.id);
         showToast("New entry added");
@@ -412,13 +463,20 @@ export default function EditorPage() {
       title: bookTitle.trim(),
       author: bookAuthor.trim(),
       grateful: bookGrateful,
+      font_size: bookFontSize,
+      back_text: bookBackText.trim() || "The End",
+      back_font_size: bookBackFontSize,
     });
     showToast("Cover & book details saved");
   };
 
   const handleSoftDeletePage = async (pid) => {
     try {
-      await deletePage(pid, { soft: true });
+      if (isSharedMode) {
+        await deleteSharedPage(sharedToken, pid, { soft: true });
+      } else {
+        await deletePage(pid, { soft: true });
+      }
       if (selectedPageId === pid) {
         setSelectedPageId(null);
         resetEntryForm(null);
@@ -435,7 +493,9 @@ export default function EditorPage() {
     const pid = toast.undoPageId;
     setToast(null);
     try {
-      const res = await restorePage(pid);
+      const res = isSharedMode
+        ? await restoreSharedPage(sharedToken, pid)
+        : await restorePage(pid);
       await loadBook(false);
       setSelectedPageId(res.page.id);
       setPanelMode("entry");
@@ -450,7 +510,9 @@ export default function EditorPage() {
     if (!file || !selectedPage) return;
     setSaveState("Saving...");
     try {
-      const res = await attachPagePhoto(selectedPage.id, file);
+      const res = isSharedMode
+        ? await attachSharedPagePhoto(sharedToken, selectedPage.id, file)
+        : await attachPagePhoto(selectedPage.id, file);
       setPages((prev) => prev.map((p) => (p.id === selectedPage.id ? res.page : p)));
       setSaveState("Saved");
       showToast("Photo attached");
@@ -465,7 +527,9 @@ export default function EditorPage() {
   const handleRemovePhoto = async () => {
     if (!selectedPage) return;
     try {
-      const res = await removePagePhoto(selectedPage.id);
+      const res = isSharedMode
+        ? await removeSharedPagePhoto(sharedToken, selectedPage.id)
+        : await removePagePhoto(selectedPage.id);
       setPages((prev) => prev.map((p) => (p.id === selectedPage.id ? res.page : p)));
       showToast("Photo removed");
     } catch (err) {
@@ -477,7 +541,11 @@ export default function EditorPage() {
     if (!book) return;
     setSaveState("Saving...");
     try {
-      await updateBook(book.id, patch);
+      if (isSharedMode) {
+        await updateSharedBook(sharedToken, patch);
+      } else {
+        await updateBook(book.id, patch);
+      }
       setBook((prev) => ({ ...prev, ...patch }));
       setSaveState("Saved");
     } catch (err) {
@@ -490,11 +558,31 @@ export default function EditorPage() {
     setShareModalOpen(true);
     if (!shareToken && book) {
       try {
-        const res = await createShareLink(book.id);
+        const res = await createShareLink(book.id, shareCanEdit);
         setShareToken(res.share_token);
+        setShareCanEdit(Boolean(res.can_edit));
       } catch (err) {
         showToast(err.message);
       }
+    }
+  };
+
+  const handleToggleShareEdit = async (nextCanEdit) => {
+    if (!book) return;
+    setShareCanEdit(nextCanEdit);
+    try {
+      const res = await createShareLink(book.id, nextCanEdit);
+      setShareToken(res.share_token);
+      setShareCanEdit(Boolean(res.can_edit));
+      setBook((prev) => (prev ? { ...prev, share_can_edit: Boolean(res.can_edit) } : prev));
+      showToast(
+        res.can_edit
+          ? "Shared link now allows editing"
+          : "Shared link set to read-only"
+      );
+    } catch (err) {
+      setShareCanEdit(!nextCanEdit);
+      showToast(err.message);
     }
   };
 
@@ -503,6 +591,7 @@ export default function EditorPage() {
     try {
       await revokeShareLink(book.id);
       setShareToken(null);
+      setShareCanEdit(false);
       showToast("Share link revoked");
     } catch (err) {
       showToast(err.message);
@@ -548,12 +637,15 @@ export default function EditorPage() {
   const totalBookPages = layout.items.length + 2;
   const activeTemplateDef = findTemplateDef(book.template, catalog);
 
-  // Live book object reflects edited title/author/grateful immediately in the flipbook
+  // Live book object reflects edited title/author/grateful/font-size/back-cover immediately in the flipbook
   const liveBook = {
     ...book,
     title: bookTitle || book.title,
     author: bookAuthor,
     grateful: bookGrateful,
+    font_size: bookFontSize,
+    back_text: bookBackText || "The End",
+    back_font_size: bookBackFontSize,
   };
 
   return (
@@ -563,18 +655,23 @@ export default function EditorPage() {
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
-            onClick={() => guardAction(() => navigate("/library"))}
+            onClick={() => guardAction(() => navigate(isSharedMode ? "/" : "/library"))}
             className="inline-flex items-center gap-1.5 text-light-on-surface-variant hover:text-light-primary font-label text-label-lg shrink-0"
           >
             <span className="material-symbols-outlined text-title-md" aria-hidden="true">
               arrow_back
             </span>
-            <span>Library</span>
+            <span>{isSharedMode ? "Home" : "Library"}</span>
           </button>
           <span className="text-light-outline-variant">/</span>
           <h1 className="font-headline text-title-lg text-light-primary truncate">
             {liveBook.title}
           </h1>
+          {isSharedMode && (
+            <span className="hidden md:inline-flex items-center px-2.5 py-0.5 rounded-full bg-light-primary-container text-light-on-primary-container font-label text-label-sm shrink-0">
+              Shared edit access
+            </span>
+          )}
           <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm shrink-0">
             <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
               check
@@ -584,16 +681,18 @@ export default function EditorPage() {
         </div>
 
         <div className="flex items-center gap-2 relative">
-          <button
-            type="button"
-            onClick={() => guardAction(() => navigate(`/books/${book.id}/import`))}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm sm:text-label-lg hover:bg-light-surface-container"
-          >
-            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-              upload_file
-            </span>
-            <span className="hidden sm:inline">Import</span>
-          </button>
+          {!isSharedMode && (
+            <button
+              type="button"
+              onClick={() => guardAction(() => navigate(`/books/${book.id}/import`))}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm sm:text-label-lg hover:bg-light-surface-container"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                upload_file
+              </span>
+              <span className="hidden sm:inline">Import</span>
+            </button>
+          )}
 
           <div className="relative">
             <button
@@ -610,7 +709,7 @@ export default function EditorPage() {
             {exportMenuOpen && (
               <div className="absolute right-0 mt-2 w-52 bg-light-surface-container-low border border-light-outline-variant rounded-md shadow-lg p-1.5 z-30 flex flex-col">
                 <a
-                  href={getExportPdfUrl(book.id)}
+                  href={isSharedMode ? getSharedExportPdfUrl(sharedToken) : getExportPdfUrl(book.id)}
                   download
                   onClick={() => {
                     setExportMenuOpen(false);
@@ -621,7 +720,7 @@ export default function EditorPage() {
                   Download as PDF
                 </a>
                 <a
-                  href={getExportBackupUrl(book.id)}
+                  href={isSharedMode ? getSharedExportBackupUrl(sharedToken) : getExportBackupUrl(book.id)}
                   download
                   onClick={() => setExportMenuOpen(false)}
                   className="px-3 py-2 rounded hover:bg-light-surface-container font-label text-label-lg text-light-on-surface"
@@ -632,16 +731,18 @@ export default function EditorPage() {
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={handleOpenShare}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm sm:text-label-lg hover:opacity-90"
-          >
-            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-              share
-            </span>
-            <span className="hidden sm:inline">Share</span>
-          </button>
+          {!isSharedMode && (
+            <button
+              type="button"
+              onClick={handleOpenShare}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm sm:text-label-lg hover:opacity-90"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                share
+              </span>
+              <span className="hidden sm:inline">Share</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -686,6 +787,7 @@ export default function EditorPage() {
                   guardAction(() => {
                     jumpToIndex(0);
                     setPanelMode("cover");
+                    setCoverPreviewSide("front");
                   })
                 }
                 className={`w-full text-left px-3 py-1.5 rounded-md flex items-center justify-between ${
@@ -745,7 +847,13 @@ export default function EditorPage() {
 
               <button
                 type="button"
-                onClick={() => guardAction(() => jumpToIndex(totalBookPages - 1))}
+                onClick={() =>
+                  guardAction(() => {
+                    jumpToIndex(totalBookPages - 1);
+                    setPanelMode("cover");
+                    setCoverPreviewSide("back");
+                  })
+                }
                 className="w-full text-left px-3 py-1.5 rounded-md font-body text-body-md text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-between"
               >
                 <span>Back cover</span>
@@ -789,6 +897,12 @@ export default function EditorPage() {
                 if (hasUnsavedChanges) return;
                 if (idx === 0) {
                   setPanelMode("cover");
+                  setCoverPreviewSide("front");
+                  return;
+                }
+                if (idx >= items.length + 1) {
+                  setPanelMode("cover");
+                  setCoverPreviewSide("back");
                   return;
                 }
                 const innerIdx = idx - 1;
@@ -873,16 +987,45 @@ export default function EditorPage() {
 
           {panelMode === "cover" ? (
             <form onSubmit={handleSaveCoverSettings} className="flex flex-col gap-3 flex-1">
-              <div className="flex flex-col items-center gap-1.5 bg-light-surface-container rounded p-3 border border-light-outline-variant">
-                <span className="font-label text-label-sm text-light-on-surface-variant">
-                  Cover preview
-                </span>
+              <div className="flex flex-col items-center gap-2 bg-light-surface-container rounded p-3 border border-light-outline-variant">
+                <div className="w-full flex items-center justify-between gap-2">
+                  <span className="font-label text-label-sm text-light-on-surface-variant">
+                    Cover preview
+                  </span>
+                  <div className="inline-flex rounded-md bg-light-surface-container-low p-0.5 border border-light-outline-variant">
+                    <button
+                      type="button"
+                      onClick={() => setCoverPreviewSide("front")}
+                      className={`px-2 py-0.5 rounded font-label text-label-sm ${
+                        coverPreviewSide === "front"
+                          ? "bg-light-primary text-light-on-primary"
+                          : "text-light-on-surface-variant"
+                      }`}
+                    >
+                      Front
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCoverPreviewSide("back")}
+                      className={`px-2 py-0.5 rounded font-label text-label-sm ${
+                        coverPreviewSide === "back"
+                          ? "bg-light-primary text-light-on-primary"
+                          : "text-light-on-surface-variant"
+                      }`}
+                    >
+                      Back
+                    </button>
+                  </div>
+                </div>
                 <div className="w-40 h-[213px] shadow-md rounded overflow-hidden">
                   <CoverPage
                     title={bookTitle}
                     author={bookAuthor}
                     template={book.template}
                     templateDef={activeTemplateDef}
+                    isBack={coverPreviewSide === "back"}
+                    backText={bookBackText}
+                    backFontSize={bookBackFontSize}
                   />
                 </div>
               </div>
@@ -896,6 +1039,7 @@ export default function EditorPage() {
                   required
                   maxLength={80}
                   value={bookTitle}
+                  onFocus={() => setCoverPreviewSide("front")}
                   onChange={(e) => setBookTitle(e.target.value)}
                   className="w-full px-3 py-1.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-body text-body-md text-light-on-surface"
                 />
@@ -910,6 +1054,7 @@ export default function EditorPage() {
                   required
                   maxLength={40}
                   value={bookAuthor}
+                  onFocus={() => setCoverPreviewSide("front")}
                   onChange={(e) => setBookAuthor(e.target.value)}
                   placeholder="Your name"
                   className="w-full px-3 py-1.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-handwriting text-handwriting-md text-light-on-surface"
@@ -934,6 +1079,94 @@ export default function EditorPage() {
                   className="w-full px-3 py-1.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-handwriting text-handwriting-md text-light-on-surface"
                 />
               </label>
+
+              <div className="flex flex-col gap-1">
+                <span className="font-label text-label-sm text-light-on-surface-variant">
+                  Diary font size
+                </span>
+                <div className="grid grid-cols-4 gap-1">
+                  {FONT_SIZE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setBookFontSize(opt.key)}
+                      className={`py-1 rounded font-label text-label-sm border ${
+                        bookFontSize === opt.key
+                          ? "bg-light-primary text-light-on-primary border-light-primary"
+                          : "bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1.5 pt-2 border-t border-light-outline-variant">
+                <div className="flex items-center justify-between">
+                  <span className="font-label text-label-sm text-light-on-surface-variant">
+                    Back cover phrase
+                  </span>
+                  <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
+                    {bookBackText.length} / 120
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={bookBackText}
+                  onFocus={() => setCoverPreviewSide("back")}
+                  onChange={(e) => {
+                    setBookBackText(e.target.value);
+                    setCoverPreviewSide("back");
+                  }}
+                  placeholder="The End"
+                  className="w-full px-3 py-1.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-body text-body-md text-light-on-surface"
+                />
+                <div className="flex flex-wrap gap-1">
+                  {BACK_PHRASE_PRESETS.map((phrase) => (
+                    <button
+                      key={phrase}
+                      type="button"
+                      onClick={() => {
+                        setBookBackText(phrase);
+                        setCoverPreviewSide("back");
+                      }}
+                      className={`px-2 py-0.5 rounded-full font-label text-[11px] border ${
+                        bookBackText.trim() === phrase
+                          ? "bg-light-primary-container text-light-on-primary-container border-light-primary"
+                          : "bg-light-surface-container text-light-on-surface-variant border-light-outline-variant hover:bg-light-surface-container-high"
+                      }`}
+                    >
+                      {phrase}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-col gap-1 pt-1">
+                  <span className="font-label text-label-sm text-light-on-surface-variant">
+                    Back cover size
+                  </span>
+                  <div className="grid grid-cols-4 gap-1">
+                    {FONT_SIZE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => {
+                          setBookBackFontSize(opt.key);
+                          setCoverPreviewSide("back");
+                        }}
+                        className={`py-1 rounded font-label text-label-sm border ${
+                          bookBackFontSize === opt.key
+                            ? "bg-light-primary text-light-on-primary border-light-primary"
+                            : "bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
 
               <button
                 type="submit"
@@ -1177,6 +1410,26 @@ export default function EditorPage() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            <span className="font-label text-label-sm text-light-on-surface-variant">Size:</span>
+            <select
+              aria-label="Diary font size"
+              value={bookFontSize}
+              onChange={(e) => {
+                const next = e.target.value;
+                setBookFontSize(next);
+                handlePatchBook({ font_size: next });
+              }}
+              className="px-2 py-1 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface"
+            >
+              {FONT_SIZE_OPTIONS.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5">
             <span className="font-label text-label-sm text-light-on-surface-variant">
               Template:
             </span>
@@ -1194,13 +1447,15 @@ export default function EditorPage() {
             </select>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setConfirmDeleteBook(true)}
-            className="px-3 py-1 rounded-md border border-light-error text-light-error font-label text-label-sm hover:bg-light-error-container"
-          >
-            Delete book
-          </button>
+          {!isSharedMode && (
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteBook(true)}
+              className="px-3 py-1 rounded-md border border-light-error text-light-error font-label text-label-sm hover:bg-light-error-container"
+            >
+              Delete book
+            </button>
+          )}
         </div>
       </footer>
 
@@ -1270,12 +1525,12 @@ export default function EditorPage() {
           className="fixed inset-0 z-40 bg-black/40 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Share read-only diary link"
+          aria-label="Share diary link"
         >
           <div className="w-full max-w-md bg-light-surface-container-low border border-light-outline-variant rounded p-6 shadow-xl flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <h2 className="font-title text-title-lg text-light-on-surface">
-                Share read-only link
+                Share diary link
               </h2>
               <button
                 type="button"
@@ -1286,8 +1541,26 @@ export default function EditorPage() {
               </button>
             </div>
             <p className="font-body text-body-md text-light-on-surface-variant">
-              Anyone with this link can flip through "{book.title}" without editing.
+              {shareCanEdit
+                ? `Anyone with this link can view and edit "${book.title}" (cover, entries & photos).`
+                : `Anyone with this link can flip through "${book.title}" without editing.`}
             </p>
+            <label className="flex items-start gap-2.5 p-3 rounded-md bg-light-surface-container border border-light-outline-variant cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={shareCanEdit}
+                onChange={(e) => handleToggleShareEdit(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-light-primary rounded"
+              />
+              <span className="flex flex-col">
+                <span className="font-label text-label-lg text-light-on-surface">
+                  Allow editing
+                </span>
+                <span className="font-body text-body-sm text-light-on-surface-variant">
+                  Let recipients edit cover details and add, edit, or delete entries.
+                </span>
+              </span>
+            </label>
             {shareUrl ? (
               <div className="flex items-center gap-2">
                 <input

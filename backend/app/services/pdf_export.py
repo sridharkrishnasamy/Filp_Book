@@ -107,8 +107,38 @@ def _render_cover(book: dict[str, Any], is_back: bool = False) -> Image.Image:
     template = book.get("template") or "theme:cream"
     title = book.get("title") or "My Diary"
     author = (book.get("author") or "").strip()
+    back_text = (book.get("back_text") or "").strip() or "The End"
+    back_font_size_key = book.get("back_font_size") or "large"
+
+    back_size_map = {"small": 52, "normal": 68, "large": 86, "xl": 102}
+    base_back_px = back_size_map.get(back_font_size_key, 86)
+    if len(back_text) > 36:
+        base_back_px = max(36, int(base_back_px * 0.65))
+    elif len(back_text) > 18:
+        base_back_px = max(42, int(base_back_px * 0.8))
 
     cover_jpg = settings.assets_dir / "cover.jpg"
+    back_jpg = settings.assets_dir / "back-cover.jpg"
+
+    if template in {"theme:cream", "theme:handmade"} and is_back and (back_jpg.is_file() or cover_jpg.is_file()):
+        src_img = back_jpg if back_jpg.is_file() else cover_jpg
+        with Image.open(src_img) as raw:
+            im = raw.convert("RGB").resize((PAGE_W, PAGE_H), Image.Resampling.LANCZOS)
+        draw = ImageDraw.Draw(im)
+        b_font = _display_font(base_back_px)
+        b_lines = _wrap_lines(draw, back_text, b_font, int(PAGE_W * 0.68))
+        line_h = int(base_back_px * 1.24)
+        start_y = int(PAGE_H * 0.45 - (len(b_lines) * line_h) / 2)
+        for idx_l, b_line in enumerate(b_lines[:4]):
+            btw = draw.textlength(b_line, font=b_font)
+            bx = (PAGE_W - btw) / 2
+            draw.text((bx, start_y + idx_l * line_h), b_line, fill="#4A3626", font=b_font)
+        if title:
+            sub_f = _handwriting_font(book.get("font") or "Caveat", 26)
+            stw = draw.textlength(title, font=sub_f)
+            draw.text(((PAGE_W - stw) / 2, PAGE_H * 0.84), title, fill="#73594C", font=sub_f)
+        return im
+
     if template in {"theme:cream", "theme:handmade"} and cover_jpg.is_file() and not is_back:
         with Image.open(cover_jpg) as raw:
             im = raw.convert("RGB").resize((PAGE_W, PAGE_H), Image.Resampling.LANCZOS)
@@ -137,19 +167,24 @@ def _render_cover(book: dict[str, Any], is_back: bool = False) -> Image.Image:
     draw = ImageDraw.Draw(im)
     draw.rectangle([28, 28, PAGE_W - 28, PAGE_H - 28], outline="#DFD3BC", width=2)
 
-    title_font = _display_font(54)
+    title_font = _display_font(base_back_px if is_back else 54)
     sub_font = _handwriting_font(book.get("font") or "Caveat", 30)
     label_font = _ui_font(18)
 
-    heading = "The End" if is_back else title
-    tw = draw.textlength(heading, font=title_font)
-    draw.text(((PAGE_W - tw) / 2, PAGE_H * 0.39), heading, fill=fg, font=title_font)
-    draw.line([(PAGE_W * 0.42, PAGE_H * 0.49), (PAGE_W * 0.58, PAGE_H * 0.49)], fill="#DFD3BC", width=2)
+    heading = back_text if is_back else title
+    h_lines = _wrap_lines(draw, heading, title_font, int(PAGE_W * 0.72))
+    h_step = int((base_back_px if is_back else 54) * 1.24)
+    h_top = int(PAGE_H * 0.43 - (len(h_lines) * h_step) / 2)
+    for idx_l, h_line in enumerate(h_lines[:4]):
+        tw = draw.textlength(h_line, font=title_font)
+        draw.text(((PAGE_W - tw) / 2, h_top + idx_l * h_step), h_line, fill=fg, font=title_font)
+    div_y = min(int(PAGE_H * 0.65), h_top + len(h_lines[:4]) * h_step + 14)
+    draw.line([(PAGE_W * 0.42, div_y), (PAGE_W * 0.58, div_y)], fill="#DFD3BC", width=2)
 
     sub_text = title if is_back else (f"By: {author}" if author else "")
     if sub_text:
         sw = draw.textlength(sub_text, font=sub_font)
-        draw.text(((PAGE_W - sw) / 2, PAGE_H * 0.53), sub_text, fill=sub, font=sub_font)
+        draw.text(((PAGE_W - sw) / 2, div_y + 18), sub_text, fill=sub, font=sub_font)
 
     if not is_back:
         footer = f"Theme: {template.replace('theme:', '').title()}"
@@ -161,11 +196,13 @@ def _render_cover(book: dict[str, Any], is_back: bool = False) -> Image.Image:
 def _render_diary_pages(book: dict[str, Any], page: dict[str, Any]) -> list[Image.Image]:
     template = book.get("template") or "theme:cream"
     font_name = book.get("font") or "Caveat"
+    font_size_key = book.get("font_size") or "normal"
+    body_px = {"small": 19, "normal": 22, "large": 25, "xl": 28}.get(font_size_key, 22)
     diary_jpg = settings.assets_dir / "diary.jpg"
     use_diary_template = template in {"theme:cream", "theme:handmade"} and diary_jpg.is_file()
 
     bg, fg, sub = _theme_colors(template)
-    body_font = _handwriting_font(font_name, 22)
+    body_font = _handwriting_font(font_name, body_px)
     date_font = _handwriting_font(font_name, 26)
     grat_font = _handwriting_font(font_name, 21)
     ui_font = _ui_font(16)

@@ -1,35 +1,96 @@
 /*
- * Purpose: Public landing page featuring the Flipbook Diary hero, interactive 3-entry demo, 3-step cards, and library links.
+ * Purpose: Public landing page featuring the Flipbook Diary hero, dynamic library preview, 3-step cards, and library links.
  * Current Status: Complete and verified with Vitest & Vite build.
- * Updated: 2026-12-11
+ * Updated: 2026-12-12
  */
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { getBook, getTemplatesCatalog, listBooks } from "../api/client";
+import CoverPage from "../components/CoverPage";
+import { DAY_LETTERS, findTemplateDef } from "../utils/theme";
+
+const DEMO_BOOK = {
+  id: null,
+  title: "My Diary",
+  author: "Priya",
+  grateful: "my family & morning tea",
+  template: "theme:cream",
+  font: "Caveat",
+};
 
 const DEMO_ENTRIES = [
   {
+    id: "demo-1",
+    type: "diary",
     date: "23/10/2025",
     day: 3,
     text: "Hi",
   },
   {
+    id: "demo-2",
+    type: "diary",
     date: "24/10/2025",
     day: 4,
     text: "Hello.",
   },
   {
+    id: "demo-3",
+    type: "diary",
     date: "25/10/2025",
     day: 5,
     text: "Goodbye.",
   },
 ];
 
-const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
+const FONT_FAMILIES = {
+  Caveat: "'Caveat', cursive",
+  "Patrick Hand": "'Patrick Hand', cursive",
+  Kalam: "'Kalam', cursive",
+};
 
 export default function LandingPage() {
   const [idx, setIdx] = useState(0);
-  const current = DEMO_ENTRIES[idx];
+  const [libraryBook, setLibraryBook] = useState(null);
+  const [libraryEntries, setLibraryEntries] = useState([]);
+  const [catalog, setCatalog] = useState([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([listBooks().catch(() => []), getTemplatesCatalog().catch(() => [])])
+      .then(async ([books, tplCatalog]) => {
+        if (cancelled) return;
+        if (Array.isArray(tplCatalog) && tplCatalog.length) {
+          setCatalog(tplCatalog);
+        }
+        if (!Array.isArray(books) || books.length === 0) return;
+
+        // Pick the most recently updated book with entries, or fall back to the latest book
+        const preferred = books.find((b) => (b.page_count || 0) > 0) || books[0];
+        const detail = await getBook(preferred.id).catch(() => null);
+        if (cancelled || !detail?.book) return;
+
+        setLibraryBook(detail.book);
+        setLibraryEntries(detail.pages || []);
+        setIdx(0);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const isLiveBook = Boolean(libraryBook);
+  const displayBook = libraryBook || DEMO_BOOK;
+  const diaryEntries = isLiveBook
+    ? libraryEntries.filter((p) => p.type === "diary" || p.type === "text" || p.type === "image")
+    : DEMO_ENTRIES;
+  const hasEntries = diaryEntries.length > 0;
+  const safeIdx = hasEntries ? idx % diaryEntries.length : 0;
+  const current = hasEntries ? diaryEntries[safeIdx] : null;
+  const fontFamily = FONT_FAMILIES[displayBook.font] || FONT_FAMILIES.Caveat;
+  const gratefulLine = current?.grateful ?? displayBook.grateful ?? "";
+  const templateDef = findTemplateDef(displayBook.template, catalog);
 
   return (
     <div className="bg-light-surface text-light-on-surface font-body min-h-screen flex flex-col">
@@ -91,96 +152,149 @@ export default function LandingPage() {
             </div>
           </div>
 
-          {/* Interactive Flipbook Demo */}
+          {/* Interactive Dynamic Flipbook Preview */}
           <div className="lg:col-span-7 flex flex-col items-center gap-4">
             <div className="w-full max-w-2xl bg-light-surface-container rounded-lg p-5 sm:p-7 border border-light-outline-variant shadow-md">
-              <div className="grid grid-cols-1 sm:grid-cols-2 rounded bg-light-surface-container-low border border-light-outline-variant shadow-lg overflow-hidden min-h-[380px]">
-                {/* Left Page: Cover */}
-                <div className="p-6 sm:p-8 flex flex-col items-center justify-between text-center border-b sm:border-b-0 sm:border-r border-light-outline-variant bg-light-surface-container-low">
-                  <div className="w-full flex justify-between items-center text-sage opacity-80">
-                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                      eco
-                    </span>
-                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                      eco
-                    </span>
-                  </div>
-                  <div className="flex flex-col items-center gap-3 my-auto">
-                    <span className="font-display text-headline-lg text-light-primary">
-                      Our Memories
-                    </span>
-                    <div className="w-16 h-px bg-light-outline-variant" />
-                    <p className="font-handwriting text-handwriting-md text-light-on-surface-variant">
-                      By: Priya
-                    </p>
-                  </div>
-                  <span className="font-label text-label-sm text-light-on-surface-variant">
-                    Theme: Cream leaves
-                  </span>
+              <div className="fb-3d-decor--open fb-3d-static-crease relative grid grid-cols-1 sm:grid-cols-2 rounded bg-light-surface-container-low border border-light-outline-variant overflow-hidden min-h-[380px]">
+                {/* Left Page: Real Library Cover */}
+                <div className="relative border-b sm:border-b-0 sm:border-r border-light-outline-variant bg-light-surface-container-low min-h-[260px] sm:min-h-[380px]">
+                  <CoverPage
+                    title={displayBook.title}
+                    author={displayBook.author}
+                    template={displayBook.template}
+                    templateDef={templateDef}
+                  />
                 </div>
 
-                {/* Right Page: Ruled Diary Entry */}
+                {/* Right Page: Real Library Entry (or empty state / image) */}
                 <div className="p-5 sm:p-6 flex flex-col justify-between bg-light-surface-container-lowest">
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-light-outline-variant">
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="font-label text-label-sm text-light-on-surface-variant">
-                        Date:
-                      </span>
-                      <span className="font-handwriting text-handwriting-md text-light-on-surface">
-                        {current.date}
-                      </span>
+                  {current?.type === "image" ? (
+                    <div className="flex-1 flex flex-col items-center justify-center gap-2">
+                      <img
+                        src={current.url}
+                        alt="Book page"
+                        className="max-h-[300px] w-full object-contain rounded"
+                      />
                     </div>
-                    <div className="flex items-center gap-1 text-label-sm font-label text-light-on-surface-variant">
-                      {DAY_LETTERS.map((l, i) => (
-                        <span
-                          key={i}
-                          className={
-                            i === current.day
-                              ? "inline-flex items-center justify-center w-5 h-5 rounded-full border-2 border-gold text-light-on-surface font-bold"
-                              : ""
-                          }
+                  ) : current ? (
+                    <>
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-light-outline-variant">
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="font-label text-label-sm text-light-on-surface-variant">
+                            Date:
+                          </span>
+                          <span
+                            className="font-handwriting text-handwriting-md text-light-on-surface"
+                            style={{ fontFamily }}
+                          >
+                            {current.date || "—"}
+                          </span>
+                        </div>
+                        {current.type === "diary" && (
+                          <div className="flex items-center gap-1 text-label-sm font-label text-light-on-surface-variant">
+                            {DAY_LETTERS.map((l, i) => (
+                              <span
+                                key={i}
+                                className={
+                                  i === current.day
+                                    ? "inline-flex items-center justify-center w-5 h-5 rounded-full border-2 border-gold text-light-on-surface font-bold"
+                                    : ""
+                                }
+                              >
+                                {l}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="ruled-paper flex-1 py-2 my-2 overflow-hidden">
+                        <p
+                          className="font-handwriting text-handwriting-md text-light-on-surface whitespace-pre-wrap line-clamp-[9]"
+                          style={{ fontFamily }}
                         >
-                          {l}
-                        </span>
-                      ))}
+                          {current.text}
+                        </p>
+                      </div>
+
+                      <div className="pt-2 border-t border-light-outline-variant flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-h-[28px]">
+                        {gratefulLine ? (
+                          <>
+                            <span className="font-label text-label-sm text-light-on-surface-variant shrink-0">
+                              Grateful for:
+                            </span>
+                            <span
+                              className="font-handwriting text-handwriting-md text-light-primary min-w-0 truncate"
+                              style={{ fontFamily }}
+                            >
+                              {gratefulLine}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="font-label text-label-sm text-light-on-surface-variant opacity-70">
+                            {isLiveBook ? `From "${displayBook.title}"` : "Sample entry"}
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 p-4">
+                      <p className="font-body text-body-md text-light-on-surface-variant">
+                        "{displayBook.title}" has no entries yet.
+                      </p>
+                      {isLiveBook && (
+                        <Link
+                          to={`/books/${displayBook.id}`}
+                          className="px-4 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm"
+                        >
+                          Write first entry
+                        </Link>
+                      )}
                     </div>
-                  </div>
-
-                  <div className="ruled-paper flex-1 py-2 my-2">
-                    <p className="font-handwriting text-handwriting-md text-light-on-surface">
-                      {current.text}
-                    </p>
-                  </div>
-
-                  <div className="pt-2 border-t border-light-outline-variant flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                    <span className="font-label text-label-sm text-light-on-surface-variant shrink-0">
-                      Grateful for:
-                    </span>
-                    <span className="font-handwriting text-handwriting-md text-light-primary min-w-0">
-                      my family &amp; morning tea
-                    </span>
-                  </div>
+                  )}
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-4">
+              <div className="flex items-center justify-between gap-2 pt-4">
                 <button
                   type="button"
-                  onClick={() => setIdx((i) => (i - 1 + DEMO_ENTRIES.length) % DEMO_ENTRIES.length)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-sm"
+                  disabled={!hasEntries || diaryEntries.length <= 1}
+                  onClick={() =>
+                    setIdx((i) => (i - 1 + diaryEntries.length) % diaryEntries.length)
+                  }
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low disabled:opacity-40 font-label text-label-sm"
                 >
                   <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                     chevron_left
                   </span>
                   <span>Prev</span>
                 </button>
-                <span className="font-label text-label-sm text-light-on-surface-variant">
-                  Click Next to flip sample entries
-                </span>
+
+                <div className="flex items-center gap-2 font-label text-label-sm text-light-on-surface-variant">
+                  {isLiveBook ? (
+                    <>
+                      <span>
+                        {hasEntries
+                          ? `Latest book • page ${safeIdx + 1} of ${diaryEntries.length}`
+                          : "Latest library book"}
+                      </span>
+                      <Link
+                        to={`/books/${displayBook.id}`}
+                        className="text-light-primary hover:underline font-medium"
+                      >
+                        Open book →
+                      </Link>
+                    </>
+                  ) : (
+                    <span>Click Next to flip sample entries</span>
+                  )}
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setIdx((i) => (i + 1) % DEMO_ENTRIES.length)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-light-primary hover:bg-light-surface-container-low font-label text-label-sm"
+                  disabled={!hasEntries || diaryEntries.length <= 1}
+                  onClick={() => setIdx((i) => (i + 1) % diaryEntries.length)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-light-primary hover:bg-light-surface-container-low disabled:opacity-40 font-label text-label-sm"
                 >
                   <span>Next</span>
                   <span className="material-symbols-outlined text-title-md" aria-hidden="true">

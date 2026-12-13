@@ -8,7 +8,13 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { createBook, getTemplatesCatalog } from "../api/client";
 import CoverPage from "../components/CoverPage";
-import { findTemplateDef, getTemplateLabel, getTemplateMeta } from "../utils/theme";
+import {
+  BACK_PHRASE_PRESETS,
+  FONT_SIZE_OPTIONS,
+  findTemplateDef,
+  getTemplateLabel,
+  getTemplateMeta,
+} from "../utils/theme";
 
 const PRESET_TEMPLATES = [
   { key: "theme:cream", label: "Cream leaves" },
@@ -23,11 +29,15 @@ const HANDWRITING_FONTS = ["Caveat", "Patrick Hand", "Kalam"];
 export default function NewBookPage() {
   const navigate = useNavigate();
 
-  const [title, setTitle] = useState("Our Memories");
+  const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
   const [grateful, setGrateful] = useState("");
   const [template, setTemplate] = useState("theme:cream");
   const [font, setFont] = useState("Caveat");
+  const [fontSize, setFontSize] = useState("normal");
+  const [backText, setBackText] = useState("The End");
+  const [backFontSize, setBackFontSize] = useState("large");
+  const [previewSide, setPreviewSide] = useState("front");
   const [catalog, setCatalog] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -60,6 +70,9 @@ export default function NewBookPage() {
         grateful: grateful.trim(),
         template,
         font,
+        font_size: fontSize,
+        back_text: backText.trim() || "The End",
+        back_font_size: backFontSize,
       });
       navigate(`/books/${created.id}`);
     } catch (err) {
@@ -201,25 +214,114 @@ export default function NewBookPage() {
                 </div>
               </div>
 
-              {/* Handwriting Font Picker */}
-              <div className="flex flex-col gap-2">
-                <span className="font-label text-label-lg text-light-on-surface">
-                  Handwriting font
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  {HANDWRITING_FONTS.map((f) => (
+              {/* Handwriting Font & Book Size Picker */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="flex flex-col gap-2">
+                  <span className="font-label text-label-lg text-light-on-surface">
+                    Handwriting font
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {HANDWRITING_FONTS.map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setFont(f)}
+                        style={{ fontFamily: `'${f}', cursive` }}
+                        className={
+                          font === f
+                            ? "px-3.5 py-1.5 rounded-md bg-light-primary text-light-on-primary text-handwriting-md"
+                            : "px-3.5 py-1.5 rounded-md bg-light-surface-container text-light-on-surface border border-light-outline-variant text-handwriting-md"
+                        }
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <span className="font-label text-label-lg text-light-on-surface">
+                    Diary font size
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FONT_SIZE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setFontSize(opt.key)}
+                        className={
+                          fontSize === opt.key
+                            ? "px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm"
+                            : "px-3 py-1.5 rounded-md bg-light-surface-container text-light-on-surface border border-light-outline-variant font-label text-label-sm"
+                        }
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Back Cover Closing Phrase + Size */}
+              <div className="flex flex-col gap-2 pt-2 border-t border-light-outline-variant">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label text-label-lg text-light-on-surface">
+                    Back cover phrase
+                  </span>
+                  <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
+                    {backText.length} / 120
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={backText}
+                  onFocus={() => setPreviewSide("back")}
+                  onChange={(e) => {
+                    setBackText(e.target.value);
+                    setPreviewSide("back");
+                  }}
+                  placeholder="The End"
+                  className="w-full px-3.5 py-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {BACK_PHRASE_PRESETS.map((phrase) => (
                     <button
-                      key={f}
+                      key={phrase}
                       type="button"
-                      onClick={() => setFont(f)}
-                      style={{ fontFamily: `'${f}', cursive` }}
+                      onClick={() => {
+                        setBackText(phrase);
+                        setPreviewSide("back");
+                      }}
+                      className={`px-2.5 py-1 rounded-full font-label text-label-sm border ${
+                        backText.trim() === phrase
+                          ? "bg-light-primary-container text-light-on-primary-container border-light-primary"
+                          : "bg-light-surface-container text-light-on-surface-variant border-light-outline-variant hover:bg-light-surface-container-high"
+                      }`}
+                    >
+                      {phrase}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <span className="font-label text-label-sm text-light-on-surface-variant">
+                    Back cover size:
+                  </span>
+                  {FONT_SIZE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => {
+                        setBackFontSize(opt.key);
+                        setPreviewSide("back");
+                      }}
                       className={
-                        font === f
-                          ? "px-4 py-1.5 rounded-md bg-light-primary text-light-on-primary text-handwriting-md"
-                          : "px-4 py-1.5 rounded-md bg-light-surface-container text-light-on-surface border border-light-outline-variant text-handwriting-md"
+                        backFontSize === opt.key
+                          ? "px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm"
+                          : "px-2.5 py-1 rounded-md bg-light-surface-container text-light-on-surface border border-light-outline-variant font-label text-label-sm"
                       }
                     >
-                      {f}
+                      {opt.label}
                     </button>
                   ))}
                 </div>
@@ -228,11 +330,49 @@ export default function NewBookPage() {
 
             {/* Live Cover Preview */}
             <div className="lg:col-span-5 flex flex-col items-center gap-3 bg-light-surface-container rounded p-6 border border-light-outline-variant">
-              <span className="font-label text-label-sm text-light-on-surface-variant">
-                Live cover preview
-              </span>
+              <div className="w-full flex items-center justify-between gap-2">
+                <span className="font-label text-label-sm text-light-on-surface-variant">
+                  Live cover preview
+                </span>
+                <div className="inline-flex rounded-md bg-light-surface-container-low p-0.5 border border-light-outline-variant">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewSide("front")}
+                    className={`px-2.5 py-0.5 rounded font-label text-label-sm ${
+                      previewSide === "front"
+                        ? "bg-light-primary text-light-on-primary"
+                        : "text-light-on-surface-variant"
+                    }`}
+                  >
+                    Front
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewSide("back")}
+                    className={`px-2.5 py-0.5 rounded font-label text-label-sm ${
+                      previewSide === "back"
+                        ? "bg-light-primary text-light-on-primary"
+                        : "text-light-on-surface-variant"
+                    }`}
+                  >
+                    Back
+                  </button>
+                </div>
+              </div>
 
-              {template === "theme:cream" || template === "theme:handmade" ? (
+              {previewSide === "back" ? (
+                <div className="w-56 h-[298px] rounded shadow-md overflow-hidden">
+                  <CoverPage
+                    title={title.trim() || "My Diary"}
+                    author={author.trim()}
+                    template={template}
+                    templateDef={activeDef}
+                    isBack={true}
+                    backText={backText.trim() || "The End"}
+                    backFontSize={backFontSize}
+                  />
+                </div>
+              ) : template === "theme:cream" || template === "theme:handmade" ? (
                 <div className="w-56 h-[298px] rounded shadow-md overflow-hidden">
                   <CoverPage
                     title={title.trim() || "My Diary"}

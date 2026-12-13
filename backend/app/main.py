@@ -9,12 +9,13 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-from app.db import close_db, connect_db, get_db, serialize_doc
-from app.routers import books, pages, templates
-from app.schemas import BookDetailOut, StorageStatsOut
+from app.db import close_db, connect_db, get_db
+from app.routers import books, pages, shared, templates
+from app.schemas import StorageStatsOut
 
 
 @asynccontextmanager
@@ -39,6 +40,7 @@ app.add_middleware(
 app.include_router(books.router)
 app.include_router(pages.router)
 app.include_router(templates.router)
+app.include_router(shared.router)
 
 settings.uploads_dir.mkdir(parents=True, exist_ok=True)
 settings.templates_dir.mkdir(parents=True, exist_ok=True)
@@ -79,22 +81,21 @@ async def get_storage_stats(db: Any = Depends(get_db)) -> dict[str, int]:
     }
 
 
-@app.get("/api/shared/{token}", response_model=BookDetailOut)
-async def get_shared_book(token: str, db: Any = Depends(get_db)) -> dict[str, Any]:
-    book = await db.books.find_one({"share_token": token})
-    if not book:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Shared diary not found"
-        )
-    book_pages = (
-        await db.pages.find({"book_id": book["_id"], "deleted": {"$ne": True}})
-        .sort("_id", 1)
-        .to_list(length=2000)
-    )
-    book_out = serialize_doc(book)
-    book_out.pop("imported_hashes", None)
-    book_out["page_count"] = len(book_pages)
-    return {
-        "book": book_out,
-        "pages": [serialize_doc(p) for p in book_pages],
-    }
+if settings.frontend_dist_dir.is_dir():
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str) -> FileResponse:
+        if full_path.startswith(("api/", "uploads/", "templates/")) or full_path in {
+            "api",
+            "docs",
+            "redoc",
+            "openapi.json",
+        }:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        dist_root = settings.frontend_dist_dir.resolve()
+        candidate = (dist_root / full_path.lstrip("/")).resolve()
+        if candidate.is_file() and dist_root in candidate.parents:
+            return FileResponse(candidate)
+        index_html = dist_root / "index.html"
+        if index_html.is_file():
+            return FileResponse(index_html)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")

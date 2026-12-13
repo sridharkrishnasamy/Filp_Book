@@ -8,6 +8,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getSharedBook, getTemplatesCatalog } from "../api/client";
 import Flipbook from "../components/Flipbook";
+import EditorPage from "./EditorPage";
 import { findTemplateDef } from "../utils/theme";
 
 export default function SharedViewPage() {
@@ -29,6 +30,10 @@ export default function SharedViewPage() {
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
   }, [token]);
+
+  if (!loading && !error && book?.share_can_edit) {
+    return <EditorPage sharedToken={token} />;
+  }
 
   return (
     <div className="bg-light-surface text-light-on-surface font-body min-h-screen flex flex-col">

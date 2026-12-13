@@ -13,7 +13,7 @@ import secrets
 from typing import Any
 import zipfile
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 
 from app.config import settings
@@ -26,6 +26,7 @@ from app.schemas import (
     DiaryEntryCreate,
     ImportPreviewResponse,
     ImportResponse,
+    ShareRequest,
     ShareResponse,
     UploadResponse,
 )
@@ -67,8 +68,94 @@ def _parse_entry_date(raw_date: str | None) -> dt.date:
 def _clean_book_out(book: dict[str, Any], page_count: int) -> dict[str, Any]:
     out = serialize_doc(book)
     out.pop("imported_hashes", None)
+    out.setdefault("share_can_edit", False)
+    out.setdefault("font_size", "normal")
+    out.setdefault("back_text", "The End")
+    out.setdefault("back_font_size", "large")
     out["page_count"] = page_count
     return out
+
+
+async def apply_book_update(
+    db: Any, book: dict[str, Any], payload: BookUpdate
+) -> dict[str, Any]:
+    upd = {k: v for k, v in payload.model_dump(exclude_unset=True).items() if v is not None}
+    if "author" in upd:
+        upd["author"] = upd["author"].strip()
+    if "grateful" in upd:
+        upd["grateful"] = upd["grateful"].strip()
+    if upd:
+        upd["updated"] = _now_iso()
+        await db.books.update_one({"_id": book["_id"]}, {"$set": upd})
+    return {"ok": True}
+
+
+async def create_diary_page(
+    db: Any, book: dict[str, Any], payload: DiaryEntryCreate
+) -> dict[str, Any]:
+    parsed_date = _parse_entry_date(payload.date)
+    day = payload.day if payload.day is not None else parsed_date.weekday()
+    doc: dict[str, Any] = {
+        "book_id": book["_id"],
+        "type": "diary",
+        "date": parsed_date.strftime("%d/%m/%Y"),
+        "day": day,
+        "text": payload.text,
+        "mood": payload.mood,
+        "weather": payload.weather,
+        "deleted": False,
+    }
+    if payload.grateful is not None:
+        doc["grateful"] = payload.grateful
+    res = await db.pages.insert_one(dict(doc))
+    doc["_id"] = res.inserted_id
+    await db.books.update_one({"_id": book["_id"]}, {"$set": {"updated": _now_iso()}})
+    return {"ok": True, "page": serialize_doc(doc)}
+
+
+async def build_book_backup_response(db: Any, book: dict[str, Any]) -> StreamingResponse:
+    pages = (
+        await db.pages.find({"book_id": book["_id"], "deleted": {"$ne": True}})
+        .sort("_id", 1)
+        .to_list(length=2000)
+    )
+
+    bundle = {
+        "book": _clean_book_out(book, len(pages)),
+        "pages": [serialize_doc(p) for p in pages],
+    }
+
+    buf = BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("book.json", json.dumps(bundle, indent=2, ensure_ascii=False))
+        seen_files: set[str] = set()
+        for page in pages:
+            for field in ("url", "photo_url"):
+                url = page.get(field)
+                if url and url.startswith("/uploads/"):
+                    fname = url.removeprefix("/uploads/").strip("/")
+                    if fname and fname not in seen_files:
+                        fpath = (settings.uploads_dir / fname).resolve()
+                        if fpath.parent == settings.uploads_dir.resolve() and fpath.is_file():
+                            zf.write(fpath, arcname=f"uploads/{fname}")
+                            seen_files.add(fname)
+
+    buf.seek(0)
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in (book.get("title") or "diary"))
+    headers = {"Content-Disposition": f'attachment; filename="{safe_name}_backup.zip"'}
+    return StreamingResponse(buf, media_type="application/zip", headers=headers)
+
+
+async def build_book_pdf_response(db: Any, book: dict[str, Any]) -> StreamingResponse:
+    pages = (
+        await db.pages.find({"book_id": book["_id"], "deleted": {"$ne": True}})
+        .sort("_id", 1)
+        .to_list(length=2000)
+    )
+    pdf_bytes = build_book_pdf_bytes(book, pages)
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in (book.get("title") or "diary"))
+    headers = {"Content-Disposition": f'attachment; filename="{safe_name}.pdf"'}
+    return StreamingResponse(BytesIO(pdf_bytes), media_type="application/pdf", headers=headers)
 
 
 @router.get("", response_model=list[BookOut])
@@ -76,6 +163,7 @@ async def list_books(
     q: str = Query(default=""), db: Any = Depends(get_db)
 ) -> list[dict[str, Any]]:
     books = await db.books.find().sort("_id", -1).to_list(length=500)
+    books.sort(key=lambda b: b.get("updated") or b.get("created") or "", reverse=True)
     query = q.strip().lower()
     out: list[dict[str, Any]] = []
     for b in books:
@@ -100,8 +188,12 @@ async def create_book(payload: BookCreate, db: Any = Depends(get_db)) -> dict[st
         "grateful": payload.grateful.strip(),
         "template": payload.template,
         "font": payload.font,
+        "font_size": payload.font_size,
+        "back_text": payload.back_text,
+        "back_font_size": payload.back_font_size,
         "imported_hashes": [],
         "share_token": None,
+        "share_can_edit": False,
         "created": now,
         "updated": now,
     }
@@ -129,15 +221,7 @@ async def update_book(
     bid: str, payload: BookUpdate, db: Any = Depends(get_db)
 ) -> dict[str, Any]:
     book = await _require_book(db, bid)
-    upd = {k: v for k, v in payload.model_dump(exclude_unset=True).items() if v is not None}
-    if "author" in upd:
-        upd["author"] = upd["author"].strip()
-    if "grateful" in upd:
-        upd["grateful"] = upd["grateful"].strip()
-    if upd:
-        upd["updated"] = _now_iso()
-        await db.books.update_one({"_id": book["_id"]}, {"$set": upd})
-    return {"ok": True}
+    return await apply_book_update(db, book, payload)
 
 
 @router.delete("/{bid}")
@@ -253,24 +337,7 @@ async def add_diary_entry(
     bid: str, payload: DiaryEntryCreate, db: Any = Depends(get_db)
 ) -> dict[str, Any]:
     book = await _require_book(db, bid)
-    parsed_date = _parse_entry_date(payload.date)
-    day = payload.day if payload.day is not None else parsed_date.weekday()
-    doc: dict[str, Any] = {
-        "book_id": book["_id"],
-        "type": "diary",
-        "date": parsed_date.strftime("%d/%m/%Y"),
-        "day": day,
-        "text": payload.text,
-        "mood": payload.mood,
-        "weather": payload.weather,
-        "deleted": False,
-    }
-    if payload.grateful is not None:
-        doc["grateful"] = payload.grateful
-    res = await db.pages.insert_one(dict(doc))
-    doc["_id"] = res.inserted_id
-    await db.books.update_one({"_id": book["_id"]}, {"$set": {"updated": _now_iso()}})
-    return {"ok": True, "page": serialize_doc(doc)}
+    return await create_diary_page(db, book, payload)
 
 
 @router.post("/{bid}/upload", response_model=UploadResponse)
@@ -295,14 +362,23 @@ async def upload_files(
 
 
 @router.post("/{bid}/share", response_model=ShareResponse)
-async def create_share_link(bid: str, db: Any = Depends(get_db)) -> dict[str, str]:
+async def create_share_link(
+    bid: str,
+    payload: ShareRequest | None = Body(default=None),
+    db: Any = Depends(get_db),
+) -> dict[str, Any]:
     book = await _require_book(db, bid)
     token = book.get("share_token") or secrets.token_urlsafe(12)
+    can_edit = (
+        payload.can_edit
+        if payload is not None and payload.can_edit is not None
+        else bool(book.get("share_can_edit", False))
+    )
     await db.books.update_one(
         {"_id": book["_id"]},
-        {"$set": {"share_token": token, "updated": _now_iso()}},
+        {"$set": {"share_token": token, "share_can_edit": can_edit, "updated": _now_iso()}},
     )
-    return {"share_token": token}
+    return {"share_token": token, "can_edit": can_edit}
 
 
 @router.delete("/{bid}/share")
@@ -310,7 +386,7 @@ async def revoke_share_link(bid: str, db: Any = Depends(get_db)) -> dict[str, bo
     book = await _require_book(db, bid)
     await db.books.update_one(
         {"_id": book["_id"]},
-        {"$set": {"share_token": None, "updated": _now_iso()}},
+        {"$set": {"share_token": None, "share_can_edit": False, "updated": _now_iso()}},
     )
     return {"ok": True}
 
@@ -318,47 +394,10 @@ async def revoke_share_link(bid: str, db: Any = Depends(get_db)) -> dict[str, bo
 @router.get("/{bid}/export")
 async def export_book_backup(bid: str, db: Any = Depends(get_db)) -> StreamingResponse:
     book = await _require_book(db, bid)
-    pages = (
-        await db.pages.find({"book_id": book["_id"], "deleted": {"$ne": True}})
-        .sort("_id", 1)
-        .to_list(length=2000)
-    )
-
-    bundle = {
-        "book": _clean_book_out(book, len(pages)),
-        "pages": [serialize_doc(p) for p in pages],
-    }
-
-    buf = BytesIO()
-    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("book.json", json.dumps(bundle, indent=2, ensure_ascii=False))
-        seen_files: set[str] = set()
-        for page in pages:
-            for field in ("url", "photo_url"):
-                url = page.get(field)
-                if url and url.startswith("/uploads/"):
-                    fname = url.removeprefix("/uploads/").strip("/")
-                    if fname and fname not in seen_files:
-                        fpath = (settings.uploads_dir / fname).resolve()
-                        if fpath.parent == settings.uploads_dir.resolve() and fpath.is_file():
-                            zf.write(fpath, arcname=f"uploads/{fname}")
-                            seen_files.add(fname)
-
-    buf.seek(0)
-    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in (book.get("title") or "diary"))
-    headers = {"Content-Disposition": f'attachment; filename="{safe_name}_backup.zip"'}
-    return StreamingResponse(buf, media_type="application/zip", headers=headers)
+    return await build_book_backup_response(db, book)
 
 
 @router.get("/{bid}/export-pdf")
 async def export_book_pdf(bid: str, db: Any = Depends(get_db)) -> StreamingResponse:
     book = await _require_book(db, bid)
-    pages = (
-        await db.pages.find({"book_id": book["_id"], "deleted": {"$ne": True}})
-        .sort("_id", 1)
-        .to_list(length=2000)
-    )
-    pdf_bytes = build_book_pdf_bytes(book, pages)
-    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in (book.get("title") or "diary"))
-    headers = {"Content-Disposition": f'attachment; filename="{safe_name}.pdf"'}
-    return StreamingResponse(BytesIO(pdf_bytes), media_type="application/pdf", headers=headers)
+    return await build_book_pdf_response(db, book)

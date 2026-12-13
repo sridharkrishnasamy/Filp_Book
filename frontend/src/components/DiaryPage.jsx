@@ -5,7 +5,7 @@
  */
 
 import React from "react";
-import { DAY_LETTERS } from "../utils/theme";
+import { BODY_SCALE_MAP, DAY_LETTERS } from "../utils/theme";
 
 export const DAYX = [72.4, 76.04, 79.62, 83.14, 86.39, 89.71, 93.1];
 export const WEATHERX = { sunny: 79.17, cloudy: 83.79, rainy: 88.35, windy: 92.58 };
@@ -48,6 +48,7 @@ const DiaryPage = React.forwardRef(function DiaryPage(
     template = "theme:cream",
     templateDef = null,
     fontName = "Caveat",
+    fontSize = "normal",
     isContinuation = false,
     isBlank = false,
     pageNumber,
@@ -57,6 +58,7 @@ const DiaryPage = React.forwardRef(function DiaryPage(
   ref
 ) {
   const fontFamily = FONT_FAMILIES[fontName] || FONT_FAMILIES.Caveat;
+  const bodyScale = BODY_SCALE_MAP[fontSize] || 1;
   const gratefulText = page?.grateful ?? bookGrateful ?? "";
   const usesDiaryImage = template === "theme:cream" || template === "theme:handmade";
   const [kind, val] = (template || "theme:cream").split(":");
@@ -97,7 +99,11 @@ const DiaryPage = React.forwardRef(function DiaryPage(
 
   if (usesDiaryImage) {
     return (
-      <div ref={ref} className="fb-page handmade">
+      <div
+        ref={ref}
+        className="fb-page handmade"
+        style={{ "--body-scale": bodyScale }}
+      >
         <img src="/assets/diary.jpg" alt="" className="page-bg-img" />
         <div className="f date" style={{ fontFamily }}>
           {page.date}
@@ -211,13 +217,14 @@ const DiaryPage = React.forwardRef(function DiaryPage(
 
         {bodyField.enabled !== false && (
           <div
-            className="absolute overflow-hidden whitespace-pre-wrap break-words text-[18px] leading-[24px]"
+            className="absolute overflow-hidden whitespace-pre-wrap break-words leading-[24px]"
             style={{
               left: `${bodyField.x ?? 10}%`,
               top: `${bodyField.y ?? 17}%`,
               width: `${bodyField.w ?? 80}%`,
               height: `${bodyField.h ?? 64}%`,
               fontFamily,
+              fontSize: `${Math.round(18 * bodyScale)}px`,
             }}
           >
             {text}
@@ -331,8 +338,8 @@ const DiaryPage = React.forwardRef(function DiaryPage(
       {/* Ruled Handwriting Area */}
       <div className="ruled-paper flex-1 py-1 my-1 overflow-hidden relative">
         <p
-          className="text-[19px] leading-[28px] whitespace-pre-wrap break-words"
-          style={{ fontFamily }}
+          className="leading-[28px] whitespace-pre-wrap break-words"
+          style={{ fontFamily, fontSize: `${Math.round(19 * bodyScale)}px` }}
         >
           {text}
         </p>

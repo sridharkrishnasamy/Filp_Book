@@ -28,17 +28,28 @@ class Settings:
             os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
         )
     )
-    uploads_dir: Path = field(default_factory=lambda: BACKEND_DIR / "uploads")
+    uploads_dir: Path = field(
+        default_factory=lambda: Path(os.getenv("UPLOADS_DIR", str(BACKEND_DIR / "uploads")))
+    )
     templates_dir: Path = field(
         default_factory=lambda: Path(
             os.getenv("TEMPLATES_DIR", str(ROOT_DIR / "frontend" / "public" / "templates"))
         )
     )
     assets_dir: Path = field(
-        default_factory=lambda: ROOT_DIR / "frontend" / "public" / "assets"
+        default_factory=lambda: Path(
+            os.getenv("ASSETS_DIR", str(ROOT_DIR / "frontend" / "public" / "assets"))
+        )
     )
     fontsource_dir: Path = field(
-        default_factory=lambda: ROOT_DIR / "frontend" / "node_modules" / "@fontsource"
+        default_factory=lambda: Path(
+            os.getenv("FONTSOURCE_DIR", str(ROOT_DIR / "frontend" / "node_modules" / "@fontsource"))
+        )
+    )
+    frontend_dist_dir: Path = field(
+        default_factory=lambda: Path(
+            os.getenv("FRONTEND_DIST_DIR", str(ROOT_DIR / "frontend" / "dist"))
+        )
     )
     max_upload_file_bytes: int = 20 * 1024 * 1024  # 20 MB per file
     max_image_dim: int = 1600

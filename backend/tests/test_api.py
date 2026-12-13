@@ -45,20 +45,34 @@ def test_books_crud_and_validation(client):
     bid = book["id"]
     assert book["title"] == "My Personal Diary"
     assert book["page_count"] == 0
+    assert book["font_size"] == "normal"
+    assert book["back_text"] == "The End"
+    assert book["back_font_size"] == "large"
 
     # List books
     lst = client.get("/api/books")
     assert lst.status_code == 200
     assert len(lst.json()) == 1
 
-    # Patch book
-    patch = client.patch(f"/api/books/{bid}", json={"title": "Renamed Diary"})
+    # Patch book (including font_size & dynamic back cover)
+    patch = client.patch(
+        f"/api/books/{bid}",
+        json={
+            "title": "Renamed Diary",
+            "font_size": "large",
+            "back_text": "To be continued...",
+            "back_font_size": "xl",
+        },
+    )
     assert patch.status_code == 200
 
     # Get book
     detail = client.get(f"/api/books/{bid}")
     assert detail.status_code == 200
     assert detail.json()["book"]["title"] == "Renamed Diary"
+    assert detail.json()["book"]["font_size"] == "large"
+    assert detail.json()["book"]["back_text"] == "To be continued..."
+    assert detail.json()["book"]["back_font_size"] == "xl"
 
     # Delete book
     deleted = client.delete(f"/api/books/{bid}")
@@ -234,13 +248,56 @@ def test_edit_page_soft_delete_photo_share_export_and_storage(client):
     assert restored.status_code == 200
     assert len(client.get(f"/api/books/{bid}").json()["pages"]) == 1
 
-    # Share token + public shared endpoint + revoke
+    # Share token + read-only enforcement + editable toggle + revoke
     share = client.post(f"/api/books/{bid}/share")
     assert share.status_code == 200
     token = share.json()["share_token"]
+    assert share.json()["can_edit"] is False
+
     shared_detail = client.get(f"/api/shared/{token}")
     assert shared_detail.status_code == 200
     assert shared_detail.json()["book"]["title"] == "Mockup Journal"
+    assert shared_detail.json()["book"]["share_can_edit"] is False
+
+    # Read-only link must block shared edits
+    blocked = client.patch(f"/api/shared/{token}", json={"title": "Hacked"})
+    assert blocked.status_code == 403
+
+    # Enable edit permission on the same share link
+    share_edit = client.post(f"/api/books/{bid}/share", json={"can_edit": True})
+    assert share_edit.status_code == 200
+    assert share_edit.json()["share_token"] == token
+    assert share_edit.json()["can_edit"] is True
+
+    shared_patch_book = client.patch(
+        f"/api/shared/{token}",
+        json={"title": "Shared Edited Journal"},
+    )
+    assert shared_patch_book.status_code == 200
+    assert client.get(f"/api/shared/{token}").json()["book"]["title"] == "Shared Edited Journal"
+
+    shared_add = client.post(
+        f"/api/shared/{token}/diary",
+        json={"date": "25/10/2025", "text": "Shared entry added"},
+    )
+    assert shared_add.status_code == 201
+    shared_pid = shared_add.json()["page"]["id"]
+
+    shared_edit_page = client.patch(
+        f"/api/shared/{token}/pages/{shared_pid}",
+        json={"text": "Shared entry edited"},
+    )
+    assert shared_edit_page.status_code == 200
+    assert shared_edit_page.json()["page"]["text"] == "Shared entry edited"
+
+    shared_soft_del = client.delete(f"/api/shared/{token}/pages/{shared_pid}?soft=true")
+    assert shared_soft_del.status_code == 200
+    shared_restore = client.post(f"/api/shared/{token}/pages/{shared_pid}/restore")
+    assert shared_restore.status_code == 200
+    client.delete(f"/api/shared/{token}/pages/{shared_pid}")
+
+    # Restore original title for subsequent checks
+    client.patch(f"/api/shared/{token}", json={"title": "Mockup Journal"})
 
     revoke = client.delete(f"/api/books/{bid}/share")
     assert revoke.status_code == 200

@@ -47,8 +47,17 @@ vi.mock("../api/client", () => ({
   createShareLink: vi.fn(),
   revokeShareLink: vi.fn(),
   getSharedBook: vi.fn(),
+  updateSharedBook: vi.fn(),
+  addSharedDiaryEntry: vi.fn(),
+  updateSharedPage: vi.fn(),
+  attachSharedPagePhoto: vi.fn(),
+  removeSharedPagePhoto: vi.fn(),
+  deleteSharedPage: vi.fn(),
+  restoreSharedPage: vi.fn(),
   getExportBackupUrl: vi.fn(() => "/api/books/book-1/export"),
   getExportPdfUrl: vi.fn(() => "/api/books/book-1/export-pdf"),
+  getSharedExportBackupUrl: vi.fn(() => "/api/shared/tok-1/export"),
+  getSharedExportPdfUrl: vi.fn(() => "/api/shared/tok-1/export-pdf"),
   uploadFiles: vi.fn(),
 }));
 
@@ -143,17 +152,22 @@ describe("Flipbook Diary Mockup UI", () => {
     });
   });
 
-  it("renders landing page and cycles interactive demo entries", async () => {
+  it("renders landing page with dynamic library preview and cycles entries", async () => {
     const user = userEvent.setup();
     renderRoute("/");
 
     expect(
       screen.getByText("Turn your daily pages into a book you can flip.")
     ).toBeInTheDocument();
-    expect(screen.getByText("23/10/2025")).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByText("First day entry")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Warm sunlight")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /open book/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /next/i }));
-    expect(screen.getByText("24/10/2025")).toBeInTheDocument();
+    expect(screen.getByText("Second day entry")).toBeInTheDocument();
   });
 
   it("renders library books, storage bar, and page count in delete confirmation", async () => {
@@ -173,6 +187,11 @@ describe("Flipbook Diary Mockup UI", () => {
   it("renders new book live preview with 110 char counter", async () => {
     const user = userEvent.setup();
     renderRoute("/new");
+
+    const titleInput = screen.getByPlaceholderText("My Diary");
+    expect(titleInput).toHaveValue("");
+    await user.type(titleInput, "Travel Notes");
+    expect(screen.getByTestId("cover-title")).toHaveTextContent("Travel Notes");
 
     const authorInput = screen.getByPlaceholderText("Your name");
     await user.type(authorInput, "Kiran");
@@ -205,10 +224,16 @@ describe("Flipbook Diary Mockup UI", () => {
     });
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
 
-    // Switch to Cover editing tab and verify live cover preview & title update
+    // Switch to Cover editing tab and verify live cover preview, back phrase & title update
     await user.click(screen.getByRole("button", { name: "Cover", exact: true }));
     expect(screen.getByText("Cover preview")).toBeInTheDocument();
     expect(screen.getAllByTestId("cover-title")[0]).toHaveTextContent("Our Memories");
+    expect(screen.getByTestId("back-cover-phrase")).toHaveTextContent("The End");
+
+    await user.click(screen.getByRole("button", { name: "To be continued..." }));
+    expect(screen.getAllByTestId("back-cover-phrase")[0]).toHaveTextContent(
+      "To be continued..."
+    );
 
     // Edit Book name without saving, then attempt to leave via Library -> shows Save / Don't save / Cancel
     const titleInputs = screen.getAllByDisplayValue("Our Memories");
@@ -224,5 +249,59 @@ describe("Flipbook Diary Mockup UI", () => {
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog", { name: "Unsaved changes" })).not.toBeInTheDocument();
+  });
+
+  it("toggles allow-edit in share modal and opens editable shared workspace", async () => {
+    api.createShareLink
+      .mockResolvedValueOnce({ share_token: "tok-1", can_edit: false })
+      .mockResolvedValueOnce({ share_token: "tok-1", can_edit: true });
+
+    const user = userEvent.setup();
+    renderRoute("/books/book-1");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("cover-author")).toHaveTextContent("Priya");
+    });
+
+    await user.click(screen.getAllByRole("button", { name: /^share$/i })[0]);
+    const checkbox = await screen.findByRole("checkbox", { name: /allow editing/i });
+    expect(checkbox).not.toBeChecked();
+
+    await user.click(checkbox);
+    await waitFor(() => {
+      expect(api.createShareLink).toHaveBeenLastCalledWith("book-1", true);
+    });
+
+    // Editable shared route (/view/:token) opens workspace without Delete book or Share
+    api.getSharedBook.mockResolvedValue({
+      book: {
+        id: "book-1",
+        title: "Our Memories",
+        author: "Priya",
+        grateful: "Warm sunlight",
+        template: "theme:cream",
+        font: "Caveat",
+        created: "2026-12-10T00:00:00Z",
+        share_token: "tok-1",
+        share_can_edit: true,
+        page_count: 1,
+      },
+      pages: [
+        {
+          id: "p1",
+          book_id: "book-1",
+          type: "diary",
+          date: "23/10/2025",
+          day: 3,
+          text: "Shared entry text",
+        },
+      ],
+    });
+
+    renderRoute("/view/tok-1");
+    await waitFor(() => {
+      expect(screen.getByText("Shared edit access")).toBeInTheDocument();
+    });
+    expect(screen.getByDisplayValue("Shared entry text")).toBeInTheDocument();
   });
 });

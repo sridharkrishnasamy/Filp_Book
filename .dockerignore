@@ -1,0 +1,17 @@
+# Purpose: Exclude virtualenvs, dependencies, build caches, and local secrets from Docker build context.
+# Current Status: Complete.
+# Updated: 2026-12-12
+
+.git
+.gitignore
+docs
+backend/venv
+backend/.venv
+backend/.env
+backend/.pytest_cache
+backend/uploads/*
+!backend/uploads/.gitkeep
+**/__pycache__
+**/*.pyc
+frontend/node_modules
+frontend/dist

@@ -43,11 +43,9 @@ async def _require_page(db: Any, pid: str) -> dict[str, Any]:
     return page
 
 
-@router.patch("/{pid}")
-async def update_page(
-    pid: str, payload: PageUpdate, db: Any = Depends(get_db)
+async def apply_page_update(
+    db: Any, page: dict[str, Any], payload: PageUpdate
 ) -> dict[str, Any]:
-    page = await _require_page(db, pid)
     data = payload.model_dump(exclude_unset=True)
     upd: dict[str, Any] = {}
 
@@ -82,11 +80,9 @@ async def update_page(
     return {"ok": True, "page": serialize_doc(fresh)}
 
 
-@router.post("/{pid}/photo")
-async def attach_page_photo(
-    pid: str, file: UploadFile = File(...), db: Any = Depends(get_db)
+async def save_page_photo(
+    db: Any, page: dict[str, Any], file: UploadFile
 ) -> dict[str, Any]:
-    page = await _require_page(db, pid)
     filename = file.filename or "photo.jpg"
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext not in IMG_EXT:
@@ -115,21 +111,16 @@ async def attach_page_photo(
     return {"ok": True, "page": serialize_doc(fresh)}
 
 
-@router.delete("/{pid}/photo")
-async def remove_page_photo(pid: str, db: Any = Depends(get_db)) -> dict[str, Any]:
-    page = await _require_page(db, pid)
+async def delete_page_photo(db: Any, page: dict[str, Any]) -> dict[str, Any]:
     delete_upload_file(page.get("photo_url"), settings.uploads_dir)
     await db.pages.update_one({"_id": page["_id"]}, {"$set": {"photo_url": None}})
     fresh = await db.pages.find_one({"_id": page["_id"]})
     return {"ok": True, "page": serialize_doc(fresh)}
 
 
-@router.delete("/{pid}")
-async def delete_page(
-    pid: str, soft: bool = Query(default=False), db: Any = Depends(get_db)
+async def perform_delete_page(
+    db: Any, page: dict[str, Any], soft: bool = False
 ) -> dict[str, Any]:
-    page = await _require_page(db, pid)
-
     if soft:
         await db.pages.update_one({"_id": page["_id"]}, {"$set": {"deleted": True}})
         await db.books.update_one(
@@ -148,12 +139,46 @@ async def delete_page(
     return {"ok": True, "soft_deleted": False}
 
 
-@router.post("/{pid}/restore")
-async def restore_page(pid: str, db: Any = Depends(get_db)) -> dict[str, Any]:
-    page = await _require_page(db, pid)
+async def perform_restore_page(db: Any, page: dict[str, Any]) -> dict[str, Any]:
     await db.pages.update_one({"_id": page["_id"]}, {"$set": {"deleted": False}})
     await db.books.update_one(
         {"_id": page["book_id"]}, {"$set": {"updated": _now_iso()}}
     )
     fresh = await db.pages.find_one({"_id": page["_id"]})
     return {"ok": True, "page": serialize_doc(fresh)}
+
+
+@router.patch("/{pid}")
+async def update_page(
+    pid: str, payload: PageUpdate, db: Any = Depends(get_db)
+) -> dict[str, Any]:
+    page = await _require_page(db, pid)
+    return await apply_page_update(db, page, payload)
+
+
+@router.post("/{pid}/photo")
+async def attach_page_photo(
+    pid: str, file: UploadFile = File(...), db: Any = Depends(get_db)
+) -> dict[str, Any]:
+    page = await _require_page(db, pid)
+    return await save_page_photo(db, page, file)
+
+
+@router.delete("/{pid}/photo")
+async def remove_page_photo(pid: str, db: Any = Depends(get_db)) -> dict[str, Any]:
+    page = await _require_page(db, pid)
+    return await delete_page_photo(db, page)
+
+
+@router.delete("/{pid}")
+async def delete_page(
+    pid: str, soft: bool = Query(default=False), db: Any = Depends(get_db)
+) -> dict[str, Any]:
+    page = await _require_page(db, pid)
+    return await perform_delete_page(db, page, soft=soft)
+
+
+@router.post("/{pid}/restore")
+async def restore_page(pid: str, db: Any = Depends(get_db)) -> dict[str, Any]:
+    page = await _require_page(db, pid)
+    return await perform_restore_page(db, page)

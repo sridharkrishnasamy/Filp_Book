@@ -98,6 +98,37 @@ export const SHORT_MONTHS = [
 ];
 
 export const SHORT_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+export const FONT_SIZE_OPTIONS = [
+  { key: "small", label: "Small" },
+  { key: "normal", label: "Normal" },
+  { key: "large", label: "Large" },
+  { key: "xl", label: "XL" },
+];
+
+export const BODY_SCALE_MAP = {
+  small: 0.86,
+  normal: 1,
+  large: 1.16,
+  xl: 1.34,
+};
+
+export const BACK_PHRASE_PRESETS = [
+  "The End",
+  "To be continued...",
+  "Forever in my heart",
+  "Moments to remember",
+];
+
+export function computeBackPhraseSize(text, sizeKey = "large") {
+  const baseMap = { small: 6.4, normal: 8.4, large: 10.6, xl: 12.8 };
+  const base = baseMap[sizeKey] || baseMap.large;
+  const len = (text || "The End").trim().length;
+  if (len <= 10) return `${base}cqh`;
+  if (len <= 20) return `${(base * 0.82).toFixed(2)}cqh`;
+  if (len <= 38) return `${(base * 0.65).toFixed(2)}cqh`;
+  return `${(base * 0.52).toFixed(2)}cqh`;
+}
 export const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 
 export function formatSidebarDate(dateStr, dayIdx) {

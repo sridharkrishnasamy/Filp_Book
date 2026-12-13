@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 
 
 ALLOWED_FONTS = {"Caveat", "Patrick Hand", "Kalam"}
+ALLOWED_FONT_SIZES = {"small", "normal", "large", "xl"}
 ALLOWED_MOODS = {"happy", "calm", "tired", "sad"}
 ALLOWED_WEATHER = {"sunny", "cloudy", "rainy", "windy"}
 
@@ -19,6 +20,9 @@ class BookCreate(BaseModel):
     grateful: str = Field(default="", max_length=110)
     template: str = Field(default="theme:cream", max_length=120)
     font: str = Field(default="Caveat", max_length=40)
+    font_size: str = Field(default="normal", max_length=16)
+    back_text: str = Field(default="The End", max_length=120)
+    back_font_size: str = Field(default="large", max_length=16)
 
     @field_validator("title")
     @classmethod
@@ -41,6 +45,21 @@ class BookCreate(BaseModel):
     def check_font(cls, v: str) -> str:
         return v if v in ALLOWED_FONTS else "Caveat"
 
+    @field_validator("font_size")
+    @classmethod
+    def check_font_size(cls, v: str) -> str:
+        return v if v in ALLOWED_FONT_SIZES else "normal"
+
+    @field_validator("back_text")
+    @classmethod
+    def clean_back_text(cls, v: str) -> str:
+        return v.strip() or "The End"
+
+    @field_validator("back_font_size")
+    @classmethod
+    def check_back_font_size(cls, v: str) -> str:
+        return v if v in ALLOWED_FONT_SIZES else "large"
+
 
 class BookUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=80)
@@ -48,6 +67,9 @@ class BookUpdate(BaseModel):
     grateful: str | None = Field(default=None, max_length=110)
     template: str | None = Field(default=None, max_length=120)
     font: str | None = Field(default=None, max_length=40)
+    font_size: str | None = Field(default=None, max_length=16)
+    back_text: str | None = Field(default=None, max_length=120)
+    back_font_size: str | None = Field(default=None, max_length=16)
 
     @field_validator("title")
     @classmethod
@@ -78,6 +100,31 @@ class BookUpdate(BaseModel):
             raise ValueError(f"Unsupported font: {v}")
         return v
 
+    @field_validator("font_size")
+    @classmethod
+    def check_font_size(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        if v not in ALLOWED_FONT_SIZES:
+            raise ValueError(f"Unsupported font size: {v}")
+        return v
+
+    @field_validator("back_text")
+    @classmethod
+    def clean_back_text(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return v.strip() or "The End"
+
+    @field_validator("back_font_size")
+    @classmethod
+    def check_back_font_size(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        if v not in ALLOWED_FONT_SIZES:
+            raise ValueError(f"Unsupported back cover font size: {v}")
+        return v
+
 
 class BookOut(BaseModel):
     id: str
@@ -86,9 +133,13 @@ class BookOut(BaseModel):
     grateful: str = ""
     template: str = "theme:cream"
     font: str = "Caveat"
+    font_size: str = "normal"
+    back_text: str = "The End"
+    back_font_size: str = "large"
     created: str
     updated: str | None = None
     share_token: str | None = None
+    share_can_edit: bool = False
     page_count: int = 0
 
 
@@ -230,5 +281,10 @@ class StorageStatsOut(BaseModel):
     pages_count: int
 
 
+class ShareRequest(BaseModel):
+    can_edit: bool | None = None
+
+
 class ShareResponse(BaseModel):
     share_token: str
+    can_edit: bool = False

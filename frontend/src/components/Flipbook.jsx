@@ -11,6 +11,7 @@ import DiaryPage from "./DiaryPage";
 import ImagePage from "./ImagePage";
 import TextPage from "./TextPage";
 import { paginateText } from "../utils/paginate";
+import { BODY_SCALE_MAP } from "../utils/theme";
 
 const FONT_FAMILIES = {
   Caveat: "'Caveat', cursive",
@@ -76,6 +77,10 @@ export default function Flipbook({
   const [stageSize, setStageSize] = useState({ width: 760, height: 540 });
 
   const fontName = book?.font || "Caveat";
+  const fontSize = book?.font_size || "normal";
+  const bodyScale = BODY_SCALE_MAP[fontSize] || 1;
+  const backText = book?.back_text || "The End";
+  const backFontSize = book?.back_font_size || "large";
   const template = book?.template || "theme:cream";
 
   // Measure available container so book ALWAYS fits laptop & phone screens cleanly
@@ -125,7 +130,7 @@ export default function Flipbook({
   const { items: renderedInner, blankAdded } = useMemo(
     () => buildFlipbookLayout(pages, template, measureBodyRef.current),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pages, template, fontName, fontsReady]
+    [pages, template, fontName, fontSize, fontsReady]
   );
 
   const innerCount = renderedInner.length;
@@ -215,14 +220,29 @@ export default function Flipbook({
     }
   };
 
-  // Center front/back cover in 2-page mode so it never sits pushed to the right/left half
-  let coverShiftClass = "";
+  // Center front/back cover in 2-page mode cleanly alongside zoom scale
+  const isClosedFront = currentPage === 0;
+  const isClosedBack = currentPage >= totalPages - 1;
+  let shiftPct = "0%";
   if (!singlePageMode) {
-    if (currentPage === 0) coverShiftClass = "-translate-x-1/4";
-    else if (currentPage === totalPages - 1) coverShiftClass = "translate-x-1/4";
+    if (isClosedFront) shiftPct = "-25%";
+    else if (isClosedBack) shiftPct = "25%";
   }
 
-  const bookRenderKey = `${book.id}-${template}-${fontName}-${singlePageMode}-${pageWidth}x${pageHeight}-${innerCount}-${pages
+  let decorClass = "fb-3d-decor fb-3d-decor--open";
+  let decorStyle = { left: "0%", width: "100%" };
+  if (singlePageMode) {
+    decorClass = "fb-3d-decor fb-3d-decor--single";
+    decorStyle = { left: "0%", width: "100%" };
+  } else if (isClosedFront) {
+    decorClass = "fb-3d-decor fb-3d-decor--front";
+    decorStyle = { left: "50%", width: "50%" };
+  } else if (isClosedBack) {
+    decorClass = "fb-3d-decor fb-3d-decor--back";
+    decorStyle = { left: "0%", width: "50%" };
+  }
+
+  const bookRenderKey = `${book.id}-${template}-${fontName}-${fontSize}-${backText}-${backFontSize}-${singlePageMode}-${pageWidth}x${pageHeight}-${innerCount}-${pages
     .map((p) => `${p.id}:${p.date}:${p.day}:${p.text?.length}:${p.mood}:${p.weather}:${p.photo_url}`)
     .join("|")}`;
 
@@ -231,6 +251,7 @@ export default function Flipbook({
       <div
         id="measure"
         className="fb-page handmade measure-box"
+        style={{ "--body-scale": bodyScale }}
         aria-hidden="true"
       >
         <div
@@ -242,16 +263,19 @@ export default function Flipbook({
 
       <div
         id="book"
-        className="w-full flex justify-center items-center"
+        className="w-full flex justify-center items-center py-2"
       >
         <div
-          className={`transition-transform duration-200 origin-center ${coverShiftClass}`}
+          className="fb-3d-shell transition-transform duration-200 origin-center"
           style={{
             width: singlePageMode ? `${pageWidth}px` : `${pageWidth * 2}px`,
             height: `${pageHeight}px`,
-            transform: `scale(${zoom / 100})`,
+            transform: `translateX(${shiftPct}) scale(${zoom / 100})`,
           }}
         >
+          <div className={decorClass} style={decorStyle} aria-hidden="true">
+            {(isClosedFront || singlePageMode) && <div className="fb-3d-ribbon" />}
+          </div>
           <HTMLFlipBook
             key={bookRenderKey}
             ref={flipRef}
@@ -265,7 +289,7 @@ export default function Flipbook({
             autoSize={false}
             showCover={true}
             usePortrait={singlePageMode}
-            maxShadowOpacity={0.35}
+            maxShadowOpacity={0.5}
             mobileScrollSupport={false}
             onFlip={(e) => {
               const idx = typeof e?.data === "number" ? e.data : 0;
@@ -326,6 +350,7 @@ export default function Flipbook({
                   template={template}
                   templateDef={templateDef}
                   fontName={fontName}
+                  fontSize={fontSize}
                   pageNumber={pageNumber}
                   isContinuation={item.isContinuation}
                   readOnly={readOnly}
@@ -339,6 +364,8 @@ export default function Flipbook({
               template={template}
               templateDef={templateDef}
               isBack={true}
+              backText={backText}
+              backFontSize={backFontSize}
               pageNumber={totalPages}
             />
           </HTMLFlipBook>

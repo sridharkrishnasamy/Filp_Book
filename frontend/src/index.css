@@ -90,6 +90,7 @@
   box-sizing: border-box;
   width: 100%;
   height: 100%;
+  z-index: 1;
   transform: translateZ(0);
   -ms-touch-action: pan-y;
   touch-action: pan-y;
@@ -124,6 +125,46 @@
   display: none;
   position: absolute;
   transform-style: preserve-3d;
+  opacity: 1 !important;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* Resting spread pages cast a subtle 3D gutter shadow toward the center binding */
+.stf__item.--simple.--left::after,
+.stf__item.--simple.--right::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.stf__item.--simple.--left::after {
+  right: 0;
+  background: linear-gradient(
+    to left,
+    rgba(46, 30, 16, 0.22) 0%,
+    rgba(62, 42, 24, 0.09) 45%,
+    rgba(62, 42, 24, 0) 100%
+  );
+}
+
+.stf__item.--simple.--right::after {
+  left: 0;
+  background: linear-gradient(
+    to right,
+    rgba(46, 30, 16, 0.2) 0%,
+    rgba(62, 42, 24, 0.07) 45%,
+    rgba(62, 42, 24, 0) 100%
+  );
+}
+
+/* Actively turning sheets get subtle lift depth without overlapping spine overlays */
+.stf__item:not(.--simple) {
+  filter: drop-shadow(-3px 6px 12px rgba(48, 32, 18, 0.2));
 }
 
 .stf__outerShadow,
@@ -235,7 +276,7 @@
   width: 81.5%;
   height: 58.6%;
   overflow: hidden;
-  font-size: 2.22cqh;
+  font-size: calc(2.22cqh * var(--body-scale, 1));
   line-height: 2.54cqh;
   word-spacing: 0.14em;
   letter-spacing: 0.015em;
@@ -254,13 +295,27 @@
   max-height: 10.4%;
 }
 
-.handmade.end {
+.fb-back-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  font: 4cqh "Satisfy", cursive;
-  color: #5b3f2e;
-  background-image: none;
+  text-align: center;
+  padding: 15%;
+  gap: 3cqh;
+  z-index: 2;
+  box-sizing: border-box;
+}
+
+.fb-back-phrase {
+  font-family: "Satisfy", cursive;
+  font-weight: 400;
+  line-height: 1.18;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 /* ---- Extra themes ---- */
@@ -286,6 +341,182 @@
   background-image: linear-gradient(#e7dfd2 1px, transparent 1px),
     linear-gradient(90deg, #e7dfd2 1px, transparent 1px);
   background-size: 22px 22px;
+}
+
+/* ---- Straight-on 3D physical book depth ---- */
+.fb-3d-shell {
+  position: relative;
+}
+
+.fb-3d-decor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 0;
+  pointer-events: none;
+  transition: left 220ms ease, width 220ms ease, opacity 220ms ease;
+}
+
+.fb-3d-decor--open {
+  left: 0;
+  width: 100%;
+  border-radius: 6px;
+  box-shadow:
+    0 24px 42px -14px rgba(56, 38, 22, 0.3),
+    0 8px 18px -6px rgba(56, 38, 22, 0.18);
+}
+
+/* Hardcover board & stacked outer page edges for open 2-page spread */
+.fb-3d-decor--open::before {
+  content: "";
+  position: absolute;
+  inset: -4px -7px -6px -7px;
+  border-radius: 7px;
+  background:
+    linear-gradient(
+      to right,
+      #d8ccb6 0px,
+      #f3ead8 2px,
+      #dfd2bc 4px,
+      #efe5d2 6px,
+      transparent 7px,
+      transparent calc(100% - 7px),
+      #efe5d2 calc(100% - 7px),
+      #dfd2bc calc(100% - 5px),
+      #f3ead8 calc(100% - 3px),
+      #d8ccb6 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent calc(100% - 6px),
+      #e5dac5 calc(100% - 5px),
+      #d4c6ae calc(100% - 2px),
+      #b9a78d 100%
+    );
+  border: 1px solid #cbbda4;
+  z-index: -1;
+}
+
+/* Center spine / gutter crease for static non-pageflip spreads (Landing hero) */
+.fb-3d-static-crease::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 34px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: linear-gradient(
+    to right,
+    rgba(62, 42, 24, 0) 0%,
+    rgba(62, 42, 24, 0.08) 28%,
+    rgba(46, 30, 16, 0.22) 47%,
+    rgba(255, 251, 244, 0.4) 50%,
+    rgba(46, 30, 16, 0.18) 53%,
+    rgba(62, 42, 24, 0.06) 72%,
+    rgba(62, 42, 24, 0) 100%
+  );
+  z-index: 4;
+}
+
+/* Single-page & closed-cover 3D board + layered page edges */
+.fb-3d-decor--front,
+.fb-3d-decor--back,
+.fb-3d-decor--single {
+  border-radius: 4px 7px 7px 4px;
+  box-shadow:
+    -6px 18px 34px -10px rgba(56, 38, 22, 0.34),
+    0 24px 44px -14px rgba(56, 38, 22, 0.26);
+}
+
+.fb-3d-decor--front::before,
+.fb-3d-decor--single::before {
+  content: "";
+  position: absolute;
+  inset: -2px -7px -8px -4px;
+  border-radius: 5px 8px 8px 5px;
+  background:
+    repeating-linear-gradient(
+      to right,
+      #f5ede0 0px,
+      #f5ede0 1.5px,
+      #dfd2bc 1.5px,
+      #dfd2bc 3px
+    ) right top / 8px 100% no-repeat,
+    repeating-linear-gradient(
+      to bottom,
+      #f2e9d8 0px,
+      #f2e9d8 2px,
+      #d8cab2 2px,
+      #d8cab2 3.5px
+    ) left bottom / 100% 8px no-repeat,
+    linear-gradient(135deg, #e7dcc8, #cfc0a7);
+  border: 1px solid #c5b69d;
+  z-index: -1;
+}
+
+/* Left hardcover spine ridge + highlight groove */
+.fb-3d-decor--front::after,
+.fb-3d-decor--single::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 15px;
+  background: linear-gradient(
+    to right,
+    rgba(72, 52, 34, 0.22) 0%,
+    rgba(255, 252, 245, 0.45) 35%,
+    rgba(72, 52, 34, 0.14) 68%,
+    rgba(255, 255, 255, 0.18) 82%,
+    transparent 100%
+  );
+  border-right: 1px solid rgba(118, 94, 70, 0.2);
+  z-index: 4;
+}
+
+.fb-3d-decor--back::before {
+  content: "";
+  position: absolute;
+  inset: -2px -4px -8px -7px;
+  border-radius: 8px 5px 5px 8px;
+  background: linear-gradient(135deg, #e7dcc8, #cfc0a7);
+  border: 1px solid #c5b69d;
+  z-index: -1;
+}
+
+/* Ribbon bookmark peeking from bottom-left on closed cover */
+.fb-3d-ribbon {
+  position: absolute;
+  left: 24%;
+  bottom: -22px;
+  width: 12px;
+  height: 22px;
+  background: linear-gradient(to bottom, #e6dcc8, #d4c6ae);
+  border-left: 1px solid rgba(112, 92, 68, 0.25);
+  border-right: 1px solid rgba(112, 92, 68, 0.25);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+  box-shadow: 0 3px 6px rgba(56, 38, 22, 0.22);
+  z-index: -2;
+}
+
+/* Subtle embossed spine groove on handmade cover cards */
+.handmade .fb-cover-spine {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 14px;
+  background: linear-gradient(
+    to right,
+    rgba(74, 54, 38, 0.16),
+    rgba(255, 255, 255, 0.28) 40%,
+    rgba(74, 54, 38, 0.1) 75%,
+    transparent
+  );
+  border-right: 1px solid rgba(120, 96, 72, 0.15);
+  pointer-events: none;
+  z-index: 3;
 }
 
 @media print {

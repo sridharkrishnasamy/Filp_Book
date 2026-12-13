@@ -5,7 +5,7 @@
  */
 
 import React from "react";
-import { getTemplateLabel } from "../utils/theme";
+import { computeBackPhraseSize, getTemplateLabel } from "../utils/theme";
 
 function computeCoverFontSize(text) {
   const len = (text || "").trim().length;
@@ -24,18 +24,44 @@ function computeTitleFontSize(title) {
 }
 
 const CoverPage = React.forwardRef(function CoverPage(
-  { title, author, template = "theme:cream", templateDef = null, isBack = false, pageNumber },
+  {
+    title,
+    author,
+    template = "theme:cream",
+    templateDef = null,
+    isBack = false,
+    backText = "The End",
+    backFontSize = "large",
+    pageNumber,
+  },
   ref
 ) {
   const usesCoverImage = template === "theme:cream" || template === "theme:handmade";
   const isNight = template === "theme:night";
   const isPastel = template === "theme:pastel";
+  const displayBackText = (backText || "").trim() || "The End";
+  const backPhraseFontSize = computeBackPhraseSize(displayBackText, backFontSize);
 
   if (isBack) {
     if (usesCoverImage) {
       return (
-        <div ref={ref} className="fb-page handmade end" data-density="hard">
-          <div>The End</div>
+        <div ref={ref} className="fb-page handmade" data-density="hard">
+          <img src="/assets/back-cover.jpg" alt="" className="page-bg-img" />
+          <div className="fb-back-inner text-[#4a3626]">
+            <div
+              className="fb-back-phrase"
+              style={{ fontSize: backPhraseFontSize }}
+              data-testid="back-cover-phrase"
+            >
+              {displayBackText}
+            </div>
+            <div className="w-16 h-px bg-[#cbbda4]" />
+            {title && (
+              <p className="font-handwriting text-[3cqh] opacity-80 leading-snug">
+                {title}
+              </p>
+            )}
+          </div>
         </div>
       );
     }
@@ -44,16 +70,26 @@ const CoverPage = React.forwardRef(function CoverPage(
         <div
           ref={ref}
           data-density="hard"
-          className="fb-page p-7 flex flex-col items-center justify-center text-center"
+          className="fb-page relative"
           style={{
             backgroundColor: templateDef.paper_hex || "#FBF7EC",
             color: templateDef.ink_color || "#4A3626",
+            containerType: "size",
           }}
         >
-          <p className="font-display text-headline-lg">The End</p>
-          <p className="font-handwriting text-handwriting-md opacity-75 mt-2">
-            {title || "Flipbook Diary"}
-          </p>
+          <div className="fb-back-inner">
+            <div
+              className="fb-back-phrase"
+              style={{ fontSize: backPhraseFontSize }}
+              data-testid="back-cover-phrase"
+            >
+              {displayBackText}
+            </div>
+            <div className="w-14 h-px bg-current opacity-30" />
+            <p className="font-handwriting text-[2.8cqh] opacity-75">
+              {title || "Flipbook Diary"}
+            </p>
+          </div>
         </div>
       );
     }
@@ -61,7 +97,8 @@ const CoverPage = React.forwardRef(function CoverPage(
       <div
         ref={ref}
         data-density="hard"
-        className={`fb-page p-7 flex flex-col items-center justify-between text-center ${
+        style={{ containerType: "size" }}
+        className={`fb-page relative ${
           isNight
             ? "bg-candlelight text-dark-on-surface border-dark-outline-variant"
             : isPastel
@@ -69,23 +106,42 @@ const CoverPage = React.forwardRef(function CoverPage(
             : "bg-light-surface-container-low text-light-primary"
         }`}
       >
-        <div className="w-full flex justify-between text-sage opacity-70">
-          <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-            eco
-          </span>
-          <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-            eco
+        <div className="fb-back-inner justify-between p-[10%]">
+          <div
+            className={`w-full flex justify-between opacity-70 ${
+              isNight ? "text-dark-tertiary" : "text-sage"
+            }`}
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              {isNight ? "dark_mode" : isPastel ? "local_florist" : "eco"}
+            </span>
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              {isNight ? "dark_mode" : isPastel ? "local_florist" : "eco"}
+            </span>
+          </div>
+
+          <div className="my-auto flex flex-col items-center gap-[2.5cqh] w-full">
+            <div
+              className="fb-back-phrase"
+              style={{ fontSize: backPhraseFontSize }}
+              data-testid="back-cover-phrase"
+            >
+              {displayBackText}
+            </div>
+            <div
+              className={`w-14 h-px ${
+                isNight ? "bg-dark-outline-variant" : "bg-light-outline-variant"
+              }`}
+            />
+            <p className="font-handwriting text-[2.8cqh] opacity-75">
+              {title || "Flipbook Diary"}
+            </p>
+          </div>
+
+          <span className="font-label text-label-sm opacity-70 tabular-nums">
+            {pageNumber || ""}
           </span>
         </div>
-        <div className="my-auto flex flex-col items-center gap-2">
-          <p className="font-display text-headline-lg">The End</p>
-          <p className="font-handwriting text-handwriting-md opacity-75">
-            {title || "Flipbook Diary"}
-          </p>
-        </div>
-        <span className="font-label text-label-sm opacity-70 tabular-nums">
-          {pageNumber || ""}
-        </span>
       </div>
     );
   }
@@ -94,6 +150,7 @@ const CoverPage = React.forwardRef(function CoverPage(
     return (
       <div ref={ref} className="fb-page handmade" data-density="hard">
         <img src="/assets/cover.jpg" alt="" className="page-bg-img" />
+        <div className="fb-cover-spine" aria-hidden="true" />
         <div
           className="f cover-title"
           style={{ fontSize: computeTitleFontSize(title) }}
