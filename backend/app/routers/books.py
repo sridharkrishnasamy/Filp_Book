@@ -70,8 +70,10 @@ def _clean_book_out(book: dict[str, Any], page_count: int) -> dict[str, Any]:
     out.pop("imported_hashes", None)
     out.setdefault("share_can_edit", False)
     out.setdefault("font_size", "normal")
+    cover_sz = out.get("cover_font_size") or out.get("back_font_size") or "large"
+    out["cover_font_size"] = cover_sz
+    out["back_font_size"] = cover_sz
     out.setdefault("back_text", "The End")
-    out.setdefault("back_font_size", "large")
     out["page_count"] = page_count
     return out
 
@@ -84,6 +86,10 @@ async def apply_book_update(
         upd["author"] = upd["author"].strip()
     if "grateful" in upd:
         upd["grateful"] = upd["grateful"].strip()
+    if "cover_font_size" in upd:
+        upd["back_font_size"] = upd["cover_font_size"]
+    elif "back_font_size" in upd:
+        upd["cover_font_size"] = upd["back_font_size"]
     if upd:
         upd["updated"] = _now_iso()
         await db.books.update_one({"_id": book["_id"]}, {"$set": upd})
@@ -182,6 +188,7 @@ async def list_books(
 @router.post("", response_model=BookOut, status_code=status.HTTP_201_CREATED)
 async def create_book(payload: BookCreate, db: Any = Depends(get_db)) -> dict[str, Any]:
     now = _now_iso()
+    cover_sz = payload.back_font_size or payload.cover_font_size or "large"
     doc: dict[str, Any] = {
         "title": payload.title,
         "author": payload.author.strip(),
@@ -189,8 +196,9 @@ async def create_book(payload: BookCreate, db: Any = Depends(get_db)) -> dict[st
         "template": payload.template,
         "font": payload.font,
         "font_size": payload.font_size,
+        "cover_font_size": cover_sz,
         "back_text": payload.back_text,
-        "back_font_size": payload.back_font_size,
+        "back_font_size": cover_sz,
         "imported_hashes": [],
         "share_token": None,
         "share_can_edit": False,

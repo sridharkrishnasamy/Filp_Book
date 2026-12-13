@@ -113,6 +113,34 @@ export const BODY_SCALE_MAP = {
   xl: 1.34,
 };
 
+export const COVER_SCALE_MAP = {
+  small: 0.78,
+  normal: 0.92,
+  large: 1.08,
+  xl: 1.24,
+};
+
+export function formatBalancedCoverTitle(title) {
+  const clean = (title || "").trim();
+  if (!clean) return "";
+  if (clean.includes("\n")) return clean;
+  const words = clean.split(/\s+/);
+  if (words.length <= 1) return clean;
+  if (words.length === 2) return `${words[0]}\n${words[1]}`;
+  let bestSplit = 1;
+  let bestDiff = Infinity;
+  for (let k = 1; k < words.length; k += 1) {
+    const l1 = words.slice(0, k).join(" ");
+    const l2 = words.slice(k).join(" ");
+    const diff = Math.abs(l1.length - l2.length);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestSplit = k;
+    }
+  }
+  return `${words.slice(0, bestSplit).join(" ")}\n${words.slice(bestSplit).join(" ")}`;
+}
+
 export const BACK_PHRASE_PRESETS = [
   "The End",
   "To be continued...",

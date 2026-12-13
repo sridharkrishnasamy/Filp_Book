@@ -46,6 +46,7 @@ def test_books_crud_and_validation(client):
     assert book["title"] == "My Personal Diary"
     assert book["page_count"] == 0
     assert book["font_size"] == "normal"
+    assert book["cover_font_size"] == "large"
     assert book["back_text"] == "The End"
     assert book["back_font_size"] == "large"
 
@@ -54,14 +55,14 @@ def test_books_crud_and_validation(client):
     assert lst.status_code == 200
     assert len(lst.json()) == 1
 
-    # Patch book (including font_size & dynamic back cover)
+    # Patch book (including font_size, cover_font_size & dynamic back cover)
     patch = client.patch(
         f"/api/books/{bid}",
         json={
             "title": "Renamed Diary",
             "font_size": "large",
+            "cover_font_size": "xl",
             "back_text": "To be continued...",
-            "back_font_size": "xl",
         },
     )
     assert patch.status_code == 200
@@ -71,6 +72,7 @@ def test_books_crud_and_validation(client):
     assert detail.status_code == 200
     assert detail.json()["book"]["title"] == "Renamed Diary"
     assert detail.json()["book"]["font_size"] == "large"
+    assert detail.json()["book"]["cover_font_size"] == "xl"
     assert detail.json()["book"]["back_text"] == "To be continued..."
     assert detail.json()["book"]["back_font_size"] == "xl"
 

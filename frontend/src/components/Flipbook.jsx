@@ -80,7 +80,7 @@ export default function Flipbook({
   const fontSize = book?.font_size || "normal";
   const bodyScale = BODY_SCALE_MAP[fontSize] || 1;
   const backText = book?.back_text || "The End";
-  const backFontSize = book?.back_font_size || "large";
+  const coverFontSize = book?.cover_font_size || book?.back_font_size || "large";
   const template = book?.template || "theme:cream";
 
   // Measure available container so book ALWAYS fits laptop & phone screens cleanly
@@ -242,7 +242,7 @@ export default function Flipbook({
     decorStyle = { left: "0%", width: "50%" };
   }
 
-  const bookRenderKey = `${book.id}-${template}-${fontName}-${fontSize}-${backText}-${backFontSize}-${singlePageMode}-${pageWidth}x${pageHeight}-${innerCount}-${pages
+  const bookRenderKey = `${book.id}-${template}-${fontName}-${fontSize}-${backText}-${coverFontSize}-${singlePageMode}-${pageWidth}x${pageHeight}-${innerCount}-${pages
     .map((p) => `${p.id}:${p.date}:${p.day}:${p.text?.length}:${p.mood}:${p.weather}:${p.photo_url}`)
     .join("|")}`;
 
@@ -304,6 +304,7 @@ export default function Flipbook({
               author={book.author}
               template={template}
               templateDef={templateDef}
+              coverFontSize={coverFontSize}
             />
             {renderedInner.map((item, idx) => {
               const pageNumber = idx + 2;
@@ -365,7 +366,7 @@ export default function Flipbook({
               templateDef={templateDef}
               isBack={true}
               backText={backText}
-              backFontSize={backFontSize}
+              coverFontSize={coverFontSize}
               pageNumber={totalPages}
             />
           </HTMLFlipBook>

@@ -202,18 +202,19 @@
 }
 
 .handmade .cover-title {
-  left: 16%;
-  width: 68%;
-  top: 28%;
-  height: 32%;
+  left: 12%;
+  width: 76%;
+  top: 25%;
+  height: 37%;
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
   font-family: "Satisfy", cursive;
   font-weight: 400;
-  font-size: 7.4cqh;
-  line-height: 1.18;
+  font-size: 8.4cqh;
+  line-height: 1.16;
+  white-space: pre-line;
   overflow: hidden;
   overflow-wrap: break-word;
 }

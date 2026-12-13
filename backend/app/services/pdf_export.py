@@ -103,15 +103,41 @@ def _theme_colors(template: str) -> tuple[str, str, str]:
     return "#FBF7EC", "#6B3E26", "#73594C"
 
 
+def _format_balanced_cover_title(title: str) -> list[str]:
+    clean = (title or "").strip()
+    if not clean:
+        return []
+    if "\n" in clean:
+        return [line.strip() for line in clean.splitlines() if line.strip()][:3]
+    words = clean.split()
+    if len(words) <= 1:
+        return [clean]
+    if len(words) == 2:
+        return [words[0], words[1]]
+    best_split = 1
+    best_diff = 10**9
+    for k in range(1, len(words)):
+        l1 = " ".join(words[:k])
+        l2 = " ".join(words[k:])
+        diff = abs(len(l1) - len(l2))
+        if diff < best_diff:
+            best_diff = diff
+            best_split = k
+    return [" ".join(words[:best_split]), " ".join(words[best_split:])]
+
+
 def _render_cover(book: dict[str, Any], is_back: bool = False) -> Image.Image:
     template = book.get("template") or "theme:cream"
     title = book.get("title") or "My Diary"
     author = (book.get("author") or "").strip()
     back_text = (book.get("back_text") or "").strip() or "The End"
-    back_font_size_key = book.get("back_font_size") or "large"
+    cover_size_key = book.get("cover_font_size") or book.get("back_font_size") or "large"
+
+    cover_scale_map = {"small": 0.78, "normal": 0.92, "large": 1.08, "xl": 1.24}
+    c_scale = cover_scale_map.get(cover_size_key, 1.08)
 
     back_size_map = {"small": 52, "normal": 68, "large": 86, "xl": 102}
-    base_back_px = back_size_map.get(back_font_size_key, 86)
+    base_back_px = back_size_map.get(cover_size_key, 86)
     if len(back_text) > 36:
         base_back_px = max(36, int(base_back_px * 0.65))
     elif len(back_text) > 18:
@@ -144,17 +170,23 @@ def _render_cover(book: dict[str, Any], is_back: bool = False) -> Image.Image:
             im = raw.convert("RGB").resize((PAGE_W, PAGE_H), Image.Resampling.LANCZOS)
         draw = ImageDraw.Draw(im)
         if title:
-            t_size = 64 if len(title) <= 16 else (50 if len(title) <= 30 else 38)
+            title_lines = _format_balanced_cover_title(title)
+            longest = max((len(line) for line in title_lines), default=0)
+            base_t = 76 if longest <= 10 else (64 if longest <= 16 else (50 if longest <= 26 else 38))
+            t_size = max(28, int(base_t * c_scale))
             t_font = _display_font(t_size)
-            t_lines = _wrap_lines(draw, title, t_font, int(PAGE_W * 0.66))
-            line_h = int(t_size * 1.25)
-            start_y = int(PAGE_H * 0.43 - (len(t_lines) * line_h) / 2)
-            for idx_l, t_line in enumerate(t_lines[:3]):
+            wrapped_t: list[str] = []
+            for tl in title_lines:
+                wrapped_t.extend(_wrap_lines(draw, tl, t_font, int(PAGE_W * 0.72)))
+            line_h = int(t_size * 1.18)
+            start_y = int(PAGE_H * 0.43 - (len(wrapped_t[:3]) * line_h) / 2)
+            for idx_l, t_line in enumerate(wrapped_t[:3]):
                 ttw = draw.textlength(t_line, font=t_font)
                 tx = (PAGE_W - ttw) / 2
                 draw.text((tx, start_y + idx_l * line_h), t_line, fill="#4A3626", font=t_font)
         if author:
-            size = 38 if len(author) <= 18 else (30 if len(author) <= 28 else 22)
+            base_a = 38 if len(author) <= 18 else (30 if len(author) <= 28 else 22)
+            size = max(18, int(base_a * c_scale))
             font = _display_font(size)
             tw = draw.textlength(author, font=font)
             x = PAGE_W * 0.265 + (PAGE_W * 0.47 - tw) / 2
@@ -167,17 +199,25 @@ def _render_cover(book: dict[str, Any], is_back: bool = False) -> Image.Image:
     draw = ImageDraw.Draw(im)
     draw.rectangle([28, 28, PAGE_W - 28, PAGE_H - 28], outline="#DFD3BC", width=2)
 
-    title_font = _display_font(base_back_px if is_back else 54)
-    sub_font = _handwriting_font(book.get("font") or "Caveat", 30)
+    front_px = max(36, int(58 * c_scale))
+    heading_font = _display_font(base_back_px if is_back else front_px)
+    sub_font = _handwriting_font(book.get("font") or "Caveat", max(22, int(30 * c_scale)))
     label_font = _ui_font(18)
 
-    heading = back_text if is_back else title
-    h_lines = _wrap_lines(draw, heading, title_font, int(PAGE_W * 0.72))
-    h_step = int((base_back_px if is_back else 54) * 1.24)
-    h_top = int(PAGE_H * 0.43 - (len(h_lines) * h_step) / 2)
+    if is_back:
+        h_lines = _wrap_lines(draw, back_text, heading_font, int(PAGE_W * 0.72))
+        h_step = int(base_back_px * 1.24)
+    else:
+        raw_t_lines = _format_balanced_cover_title(title)
+        h_lines = []
+        for tl in raw_t_lines:
+            h_lines.extend(_wrap_lines(draw, tl, heading_font, int(PAGE_W * 0.72)))
+        h_step = int(front_px * 1.2)
+
+    h_top = int(PAGE_H * 0.43 - (len(h_lines[:4]) * h_step) / 2)
     for idx_l, h_line in enumerate(h_lines[:4]):
-        tw = draw.textlength(h_line, font=title_font)
-        draw.text(((PAGE_W - tw) / 2, h_top + idx_l * h_step), h_line, fill=fg, font=title_font)
+        tw = draw.textlength(h_line, font=heading_font)
+        draw.text(((PAGE_W - tw) / 2, h_top + idx_l * h_step), h_line, fill=fg, font=heading_font)
     div_y = min(int(PAGE_H * 0.65), h_top + len(h_lines[:4]) * h_step + 14)
     draw.line([(PAGE_W * 0.42, div_y), (PAGE_W * 0.58, div_y)], fill="#DFD3BC", width=2)
 

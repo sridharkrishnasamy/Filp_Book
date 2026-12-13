@@ -10,8 +10,10 @@ import { createBook, getTemplatesCatalog } from "../api/client";
 import CoverPage from "../components/CoverPage";
 import {
   BACK_PHRASE_PRESETS,
+  COVER_SCALE_MAP,
   FONT_SIZE_OPTIONS,
   findTemplateDef,
+  formatBalancedCoverTitle,
   getTemplateLabel,
   getTemplateMeta,
 } from "../utils/theme";
@@ -36,7 +38,7 @@ export default function NewBookPage() {
   const [font, setFont] = useState("Caveat");
   const [fontSize, setFontSize] = useState("normal");
   const [backText, setBackText] = useState("The End");
-  const [backFontSize, setBackFontSize] = useState("large");
+  const [coverFontSize, setCoverFontSize] = useState("large");
   const [previewSide, setPreviewSide] = useState("front");
   const [catalog, setCatalog] = useState([]);
   const [submitting, setSubmitting] = useState(false);
@@ -71,8 +73,8 @@ export default function NewBookPage() {
         template,
         font,
         font_size: fontSize,
+        cover_font_size: coverFontSize,
         back_text: backText.trim() || "The End",
-        back_font_size: backFontSize,
       });
       navigate(`/books/${created.id}`);
     } catch (err) {
@@ -214,8 +216,8 @@ export default function NewBookPage() {
                 </div>
               </div>
 
-              {/* Handwriting Font & Book Size Picker */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Handwriting Font, Diary Font Size & Cover Font Size */}
+              <div className="flex flex-col gap-4">
                 <div className="flex flex-col gap-2">
                   <span className="font-label text-label-lg text-light-on-surface">
                     Handwriting font
@@ -239,30 +241,54 @@ export default function NewBookPage() {
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-2">
-                  <span className="font-label text-label-lg text-light-on-surface">
-                    Diary font size
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {FONT_SIZE_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        onClick={() => setFontSize(opt.key)}
-                        className={
-                          fontSize === opt.key
-                            ? "px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm"
-                            : "px-3 py-1.5 rounded-md bg-light-surface-container text-light-on-surface border border-light-outline-variant font-label text-label-sm"
-                        }
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="flex flex-col gap-2">
+                    <span className="font-label text-label-lg text-light-on-surface">
+                      Diary font size
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {FONT_SIZE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setFontSize(opt.key)}
+                          className={
+                            fontSize === opt.key
+                              ? "px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm"
+                              : "px-3 py-1.5 rounded-md bg-light-surface-container text-light-on-surface border border-light-outline-variant font-label text-label-sm"
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <span className="font-label text-label-lg text-light-on-surface">
+                      Cover font size
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {FONT_SIZE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setCoverFontSize(opt.key)}
+                          className={
+                            coverFontSize === opt.key
+                              ? "px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm"
+                              : "px-3 py-1.5 rounded-md bg-light-surface-container text-light-on-surface border border-light-outline-variant font-label text-label-sm"
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* Back Cover Closing Phrase + Size */}
+              {/* Back Cover Closing Phrase */}
               <div className="flex flex-col gap-2 pt-2 border-t border-light-outline-variant">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-label text-label-lg text-light-on-surface">
@@ -300,28 +326,6 @@ export default function NewBookPage() {
                       }`}
                     >
                       {phrase}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <span className="font-label text-label-sm text-light-on-surface-variant">
-                    Back cover size:
-                  </span>
-                  {FONT_SIZE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      onClick={() => {
-                        setBackFontSize(opt.key);
-                        setPreviewSide("back");
-                      }}
-                      className={
-                        backFontSize === opt.key
-                          ? "px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm"
-                          : "px-2.5 py-1 rounded-md bg-light-surface-container text-light-on-surface border border-light-outline-variant font-label text-label-sm"
-                      }
-                    >
-                      {opt.label}
                     </button>
                   ))}
                 </div>
@@ -369,7 +373,7 @@ export default function NewBookPage() {
                     templateDef={activeDef}
                     isBack={true}
                     backText={backText.trim() || "The End"}
-                    backFontSize={backFontSize}
+                    coverFontSize={coverFontSize}
                   />
                 </div>
               ) : template === "theme:cream" || template === "theme:handmade" ? (
@@ -378,6 +382,7 @@ export default function NewBookPage() {
                     title={title.trim() || "My Diary"}
                     author={author.trim()}
                     template={template}
+                    coverFontSize={coverFontSize}
                   />
                 </div>
               ) : activeDef?.cover_image ? (
@@ -391,24 +396,26 @@ export default function NewBookPage() {
                 >
                   {activeDef.fields?.title?.enabled && (
                     <h2
-                      className="absolute font-display text-title-lg text-center px-2"
+                      className="absolute font-display text-center px-2 whitespace-pre-line leading-tight"
                       style={{
                         left: `${activeDef.fields.title.x ?? 14}%`,
-                        top: `${activeDef.fields.title.y ?? 36}%`,
+                        top: `${activeDef.fields.title.y ?? 34}%`,
                         width: `${activeDef.fields.title.w ?? 72}%`,
+                        fontSize: `${Math.round(22 * (COVER_SCALE_MAP[coverFontSize] || 1.08))}px`,
                       }}
                     >
-                      {title.trim() || "My Diary"}
+                      {formatBalancedCoverTitle(title.trim() || "My Diary")}
                     </h2>
                   )}
                   {activeDef.fields?.author?.enabled && (
                     <p
-                      className="absolute text-handwriting-md text-center px-2"
+                      className="absolute text-center px-2"
                       style={{
                         left: `${activeDef.fields.author.x ?? 20}%`,
                         top: `${activeDef.fields.author.y ?? 72}%`,
                         width: `${activeDef.fields.author.w ?? 60}%`,
                         fontFamily: `'${font}', cursive`,
+                        fontSize: `${Math.round(16 * (COVER_SCALE_MAP[coverFontSize] || 1.08))}px`,
                       }}
                     >
                       {author.trim() ? `By: ${author.trim()}` : "By: ________"}
@@ -428,8 +435,13 @@ export default function NewBookPage() {
                     </span>
                   </div>
                   <div className="my-auto flex flex-col items-center gap-3">
-                    <h2 className={`font-display text-headline-lg ${meta.titleText} text-balance`}>
-                      {title.trim() || "My Diary"}
+                    <h2
+                      className={`font-display ${meta.titleText} whitespace-pre-line leading-tight`}
+                      style={{
+                        fontSize: `${Math.round(24 * (COVER_SCALE_MAP[coverFontSize] || 1.08))}px`,
+                      }}
+                    >
+                      {formatBalancedCoverTitle(title.trim() || "My Diary")}
                     </h2>
                     <div
                       className={`w-12 h-px ${
@@ -437,8 +449,11 @@ export default function NewBookPage() {
                       }`}
                     />
                     <p
-                      className={`text-handwriting-md ${meta.subText}`}
-                      style={{ fontFamily: `'${font}', cursive` }}
+                      className={`${meta.subText}`}
+                      style={{
+                        fontFamily: `'${font}', cursive`,
+                        fontSize: `${Math.round(16 * (COVER_SCALE_MAP[coverFontSize] || 1.08))}px`,
+                      }}
                     >
                       {author.trim() ? `By: ${author.trim()}` : "By: ________"}
                     </p>

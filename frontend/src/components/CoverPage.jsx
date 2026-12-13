@@ -5,22 +5,33 @@
  */
 
 import React from "react";
-import { computeBackPhraseSize, getTemplateLabel } from "../utils/theme";
+import {
+  COVER_SCALE_MAP,
+  computeBackPhraseSize,
+  formatBalancedCoverTitle,
+  getTemplateLabel,
+} from "../utils/theme";
 
-function computeCoverFontSize(text) {
+function computeCoverFontSize(text, coverSize = "large") {
+  const scale = COVER_SCALE_MAP[coverSize] || 1.08;
   const len = (text || "").trim().length;
-  if (len <= 18) return "3.6cqh";
-  if (len <= 28) return "2.9cqh";
-  if (len <= 36) return "2.35cqh";
-  return "1.95cqh";
+  let base = 1.95;
+  if (len <= 18) base = 3.5;
+  else if (len <= 28) base = 2.8;
+  else if (len <= 36) base = 2.3;
+  return `${(base * scale).toFixed(2)}cqh`;
 }
 
-function computeTitleFontSize(title) {
-  const len = (title || "").trim().length;
-  if (len <= 14) return "7.8cqh";
-  if (len <= 26) return "6.4cqh";
-  if (len <= 44) return "5.0cqh";
-  return "4.0cqh";
+function computeTitleFontSize(formattedTitle, coverSize = "large") {
+  const scale = COVER_SCALE_MAP[coverSize] || 1.08;
+  const lines = (formattedTitle || "").split("\n");
+  const longest = Math.max(...lines.map((l) => l.length), 0);
+  const lineCount = lines.length;
+  let base = 4.6;
+  if (longest <= 10) base = lineCount > 1 ? 8.6 : 9.4;
+  else if (longest <= 16) base = 7.4;
+  else if (longest <= 24) base = 6.0;
+  return `${(base * scale).toFixed(2)}cqh`;
 }
 
 const CoverPage = React.forwardRef(function CoverPage(
@@ -31,6 +42,7 @@ const CoverPage = React.forwardRef(function CoverPage(
     templateDef = null,
     isBack = false,
     backText = "The End",
+    coverFontSize,
     backFontSize = "large",
     pageNumber,
   },
@@ -39,8 +51,11 @@ const CoverPage = React.forwardRef(function CoverPage(
   const usesCoverImage = template === "theme:cream" || template === "theme:handmade";
   const isNight = template === "theme:night";
   const isPastel = template === "theme:pastel";
+  const effectiveCoverSize = coverFontSize || backFontSize || "large";
+  const coverScale = COVER_SCALE_MAP[effectiveCoverSize] || 1.08;
+  const formattedTitle = formatBalancedCoverTitle(title);
   const displayBackText = (backText || "").trim() || "The End";
-  const backPhraseFontSize = computeBackPhraseSize(displayBackText, backFontSize);
+  const backPhraseFontSize = computeBackPhraseSize(displayBackText, effectiveCoverSize);
 
   if (isBack) {
     if (usesCoverImage) {
@@ -153,14 +168,14 @@ const CoverPage = React.forwardRef(function CoverPage(
         <div className="fb-cover-spine" aria-hidden="true" />
         <div
           className="f cover-title"
-          style={{ fontSize: computeTitleFontSize(title) }}
+          style={{ fontSize: computeTitleFontSize(formattedTitle, effectiveCoverSize) }}
           data-testid="cover-title"
         >
-          {title || ""}
+          {formattedTitle}
         </div>
         <div
           className="f by"
-          style={{ fontSize: computeCoverFontSize(author) }}
+          style={{ fontSize: computeCoverFontSize(author, effectiveCoverSize) }}
           data-testid="cover-author"
         >
           {author || ""}
@@ -177,28 +192,30 @@ const CoverPage = React.forwardRef(function CoverPage(
         ref={ref}
         data-density="hard"
         className="fb-page relative"
-        style={{ color: templateDef.ink_color || "#4A3626" }}
+        style={{ color: templateDef.ink_color || "#4A3626", containerType: "size" }}
       >
         <img src={templateDef.cover_image} alt="" className="page-bg-img" />
         {titleField?.enabled && (
           <h2
-            className="absolute z-[2] font-display text-headline-lg text-center leading-tight px-2"
+            className="absolute z-[2] font-display text-center leading-tight px-2 whitespace-pre-line"
             style={{
               left: `${titleField.x ?? 14}%`,
-              top: `${titleField.y ?? 36}%`,
+              top: `${titleField.y ?? 34}%`,
               width: `${titleField.w ?? 72}%`,
+              fontSize: computeTitleFontSize(formatBalancedCoverTitle(title || "My Diary"), effectiveCoverSize),
             }}
           >
-            {title || "My Diary"}
+            {formatBalancedCoverTitle(title || "My Diary")}
           </h2>
         )}
         {authorField?.enabled && (
           <p
-            className="absolute z-[2] font-handwriting text-handwriting-lg text-center px-2"
+            className="absolute z-[2] font-handwriting text-center px-2"
             style={{
               left: `${authorField.x ?? 20}%`,
               top: `${authorField.y ?? 72}%`,
               width: `${authorField.w ?? 60}%`,
+              fontSize: `${(3.6 * coverScale).toFixed(2)}cqh`,
             }}
             data-testid="cover-author"
           >
@@ -213,6 +230,7 @@ const CoverPage = React.forwardRef(function CoverPage(
     <div
       ref={ref}
       data-density="hard"
+      style={{ containerType: "size" }}
       className={`fb-page p-7 sm:p-8 flex flex-col items-center justify-between text-center ${
         isNight
           ? "bg-candlelight text-dark-on-surface border-dark-outline-variant"
@@ -235,8 +253,16 @@ const CoverPage = React.forwardRef(function CoverPage(
       </div>
 
       <div className="flex flex-col items-center gap-3 my-auto px-2">
-        <h2 className="font-display text-headline-lg text-balance leading-tight">
-          {title || "My Diary"}
+        <h2
+          className="font-display leading-tight whitespace-pre-line"
+          style={{
+            fontSize: computeTitleFontSize(
+              formatBalancedCoverTitle(title || "My Diary"),
+              effectiveCoverSize
+            ),
+          }}
+        >
+          {formatBalancedCoverTitle(title || "My Diary")}
         </h2>
         <div
           className={`w-14 h-px ${
@@ -244,10 +270,10 @@ const CoverPage = React.forwardRef(function CoverPage(
           }`}
         />
         <p
-          className={`font-handwriting text-handwriting-lg ${
+          className={`font-handwriting ${
             isNight ? "text-dark-on-surface-variant" : "text-light-on-surface-variant"
           }`}
-          style={{ fontSize: computeCoverFontSize(author) === "3.8cqh" ? undefined : "18px" }}
+          style={{ fontSize: computeCoverFontSize(author, effectiveCoverSize) }}
           data-testid="cover-author"
         >
           {author ? `By: ${author}` : ""}

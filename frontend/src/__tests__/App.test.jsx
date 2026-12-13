@@ -191,7 +191,7 @@ describe("Flipbook Diary Mockup UI", () => {
     const titleInput = screen.getByPlaceholderText("My Diary");
     expect(titleInput).toHaveValue("");
     await user.type(titleInput, "Travel Notes");
-    expect(screen.getByTestId("cover-title")).toHaveTextContent("Travel Notes");
+    expect(screen.getByTestId("cover-title").textContent).toBe("Travel\nNotes");
 
     const authorInput = screen.getByPlaceholderText("Your name");
     await user.type(authorInput, "Kiran");
@@ -224,10 +224,11 @@ describe("Flipbook Diary Mockup UI", () => {
     });
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
 
-    // Switch to Cover editing tab and verify live cover preview, back phrase & title update
+    // Switch to Cover editing tab and verify live cover preview, 2-line title & back phrase update
     await user.click(screen.getByRole("button", { name: "Cover", exact: true }));
     expect(screen.getByText("Cover preview")).toBeInTheDocument();
-    expect(screen.getAllByTestId("cover-title")[0]).toHaveTextContent("Our Memories");
+    expect(screen.getAllByTestId("cover-title")[0].textContent).toBe("Our\nMemories");
+    expect(screen.getByText("Cover font size")).toBeInTheDocument();
     expect(screen.getByTestId("back-cover-phrase")).toHaveTextContent("The End");
 
     await user.click(screen.getByRole("button", { name: "To be continued..." }));

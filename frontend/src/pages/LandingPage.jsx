@@ -163,6 +163,7 @@ export default function LandingPage() {
                     author={displayBook.author}
                     template={displayBook.template}
                     templateDef={templateDef}
+                    coverFontSize={displayBook.cover_font_size || displayBook.back_font_size || "large"}
                   />
                 </div>
 

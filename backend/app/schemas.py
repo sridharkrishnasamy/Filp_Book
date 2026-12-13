@@ -21,8 +21,9 @@ class BookCreate(BaseModel):
     template: str = Field(default="theme:cream", max_length=120)
     font: str = Field(default="Caveat", max_length=40)
     font_size: str = Field(default="normal", max_length=16)
+    cover_font_size: str = Field(default="large", max_length=16)
     back_text: str = Field(default="The End", max_length=120)
-    back_font_size: str = Field(default="large", max_length=16)
+    back_font_size: str | None = Field(default=None, max_length=16)
 
     @field_validator("title")
     @classmethod
@@ -50,6 +51,11 @@ class BookCreate(BaseModel):
     def check_font_size(cls, v: str) -> str:
         return v if v in ALLOWED_FONT_SIZES else "normal"
 
+    @field_validator("cover_font_size")
+    @classmethod
+    def check_cover_font_size(cls, v: str) -> str:
+        return v if v in ALLOWED_FONT_SIZES else "large"
+
     @field_validator("back_text")
     @classmethod
     def clean_back_text(cls, v: str) -> str:
@@ -57,7 +63,9 @@ class BookCreate(BaseModel):
 
     @field_validator("back_font_size")
     @classmethod
-    def check_back_font_size(cls, v: str) -> str:
+    def check_back_font_size(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
         return v if v in ALLOWED_FONT_SIZES else "large"
 
 
@@ -68,6 +76,7 @@ class BookUpdate(BaseModel):
     template: str | None = Field(default=None, max_length=120)
     font: str | None = Field(default=None, max_length=40)
     font_size: str | None = Field(default=None, max_length=16)
+    cover_font_size: str | None = Field(default=None, max_length=16)
     back_text: str | None = Field(default=None, max_length=120)
     back_font_size: str | None = Field(default=None, max_length=16)
 
@@ -109,6 +118,15 @@ class BookUpdate(BaseModel):
             raise ValueError(f"Unsupported font size: {v}")
         return v
 
+    @field_validator("cover_font_size")
+    @classmethod
+    def check_cover_font_size(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        if v not in ALLOWED_FONT_SIZES:
+            raise ValueError(f"Unsupported cover font size: {v}")
+        return v
+
     @field_validator("back_text")
     @classmethod
     def clean_back_text(cls, v: str | None) -> str | None:
@@ -134,6 +152,7 @@ class BookOut(BaseModel):
     template: str = "theme:cream"
     font: str = "Caveat"
     font_size: str = "normal"
+    cover_font_size: str = "large"
     back_text: str = "The End"
     back_font_size: str = "large"
     created: str

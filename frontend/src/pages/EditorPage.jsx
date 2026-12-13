@@ -110,7 +110,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
   const [bookGrateful, setBookGrateful] = useState("");
   const [bookFontSize, setBookFontSize] = useState("normal");
   const [bookBackText, setBookBackText] = useState("The End");
-  const [bookBackFontSize, setBookBackFontSize] = useState("large");
+  const [bookCoverFontSize, setBookCoverFontSize] = useState("large");
   const [coverPreviewSide, setCoverPreviewSide] = useState("front");
 
   // Modals & toast
@@ -148,7 +148,9 @@ export default function EditorPage({ sharedToken = null } = {}) {
         setBookGrateful(detail.book.grateful || "");
         setBookFontSize(detail.book.font_size || "normal");
         setBookBackText(detail.book.back_text || "The End");
-        setBookBackFontSize(detail.book.back_font_size || "large");
+        setBookCoverFontSize(
+          detail.book.cover_font_size || detail.book.back_font_size || "large"
+        );
         setShareToken(detail.book.share_token || null);
         setShareCanEdit(Boolean(detail.book.share_can_edit));
 
@@ -212,7 +214,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
       bookGrateful !== (book.grateful || "") ||
       bookFontSize !== (book.font_size || "normal") ||
       bookBackText !== (book.back_text || "The End") ||
-      bookBackFontSize !== (book.back_font_size || "large")
+      bookCoverFontSize !== (book.cover_font_size || book.back_font_size || "large")
     );
   }, [
     book,
@@ -221,7 +223,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
     bookGrateful,
     bookFontSize,
     bookBackText,
-    bookBackFontSize,
+    bookCoverFontSize,
   ]);
 
   const isEntryDirty = useMemo(() => {
@@ -325,8 +327,8 @@ export default function EditorPage({ sharedToken = null } = {}) {
         author: bookAuthor.trim(),
         grateful: bookGrateful,
         font_size: bookFontSize,
+        cover_font_size: bookCoverFontSize,
         back_text: bookBackText.trim() || "The End",
-        back_font_size: bookBackFontSize,
       });
     }
     if (isEntryDirty) {
@@ -378,7 +380,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
       setBookGrateful(book.grateful || "");
       setBookFontSize(book.font_size || "normal");
       setBookBackText(book.back_text || "The End");
-      setBookBackFontSize(book.back_font_size || "large");
+      setBookCoverFontSize(book.cover_font_size || book.back_font_size || "large");
     }
     resetEntryForm(selectedPage);
   };
@@ -464,8 +466,8 @@ export default function EditorPage({ sharedToken = null } = {}) {
       author: bookAuthor.trim(),
       grateful: bookGrateful,
       font_size: bookFontSize,
+      cover_font_size: bookCoverFontSize,
       back_text: bookBackText.trim() || "The End",
-      back_font_size: bookBackFontSize,
     });
     showToast("Cover & book details saved");
   };
@@ -637,15 +639,15 @@ export default function EditorPage({ sharedToken = null } = {}) {
   const totalBookPages = layout.items.length + 2;
   const activeTemplateDef = findTemplateDef(book.template, catalog);
 
-  // Live book object reflects edited title/author/grateful/font-size/back-cover immediately in the flipbook
+  // Live book object reflects edited title/author/grateful/font-size/cover-size/back-cover immediately
   const liveBook = {
     ...book,
     title: bookTitle || book.title,
     author: bookAuthor,
     grateful: bookGrateful,
     font_size: bookFontSize,
+    cover_font_size: bookCoverFontSize,
     back_text: bookBackText || "The End",
-    back_font_size: bookBackFontSize,
   };
 
   return (
@@ -1025,7 +1027,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
                     templateDef={activeTemplateDef}
                     isBack={coverPreviewSide === "back"}
                     backText={bookBackText}
-                    backFontSize={bookBackFontSize}
+                    coverFontSize={bookCoverFontSize}
                   />
                 </div>
               </div>
@@ -1102,6 +1104,28 @@ export default function EditorPage({ sharedToken = null } = {}) {
                 </div>
               </div>
 
+              <div className="flex flex-col gap-1">
+                <span className="font-label text-label-sm text-light-on-surface-variant">
+                  Cover font size
+                </span>
+                <div className="grid grid-cols-4 gap-1">
+                  {FONT_SIZE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setBookCoverFontSize(opt.key)}
+                      className={`py-1 rounded font-label text-label-sm border ${
+                        bookCoverFontSize === opt.key
+                          ? "bg-light-primary text-light-on-primary border-light-primary"
+                          : "bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="flex flex-col gap-1.5 pt-2 border-t border-light-outline-variant">
                 <div className="flex items-center justify-between">
                   <span className="font-label text-label-sm text-light-on-surface-variant">
@@ -1141,30 +1165,6 @@ export default function EditorPage({ sharedToken = null } = {}) {
                       {phrase}
                     </button>
                   ))}
-                </div>
-                <div className="flex flex-col gap-1 pt-1">
-                  <span className="font-label text-label-sm text-light-on-surface-variant">
-                    Back cover size
-                  </span>
-                  <div className="grid grid-cols-4 gap-1">
-                    {FONT_SIZE_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        onClick={() => {
-                          setBookBackFontSize(opt.key);
-                          setCoverPreviewSide("back");
-                        }}
-                        className={`py-1 rounded font-label text-label-sm border ${
-                          bookBackFontSize === opt.key
-                            ? "bg-light-primary text-light-on-primary border-light-primary"
-                            : "bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
                 </div>
               </div>
 
