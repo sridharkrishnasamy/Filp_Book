@@ -171,6 +171,7 @@ class PageOut(BaseModel):
     text: str | None = None
     url: str | None = None
     photo_url: str | None = None
+    photo_urls: list[str] = Field(default_factory=list)
     mood: str | None = None
     weather: str | None = None
     grateful: str | None = None

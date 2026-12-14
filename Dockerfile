@@ -22,7 +22,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TEMPLATES_DIR=/app/templates \
     ASSETS_DIR=/app/frontend_assets \
     FONTSOURCE_DIR=/app/fontsource \
-    FRONTEND_DIST_DIR=/app/frontend_dist
+    FRONTEND_DIST_DIR=/app/frontend_dist \
+    HF_HOME=/app/hf_cache \
+    WHISPER_MODEL=small \
+    WHISPER_COMPUTE_TYPE=int8
 
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
@@ -33,7 +36,7 @@ COPY --from=frontend-builder /build/frontend/public/assets ./frontend_assets
 COPY --from=frontend-builder /build/frontend/public/templates ./templates
 COPY --from=frontend-builder /build/frontend/node_modules/@fontsource ./fontsource
 
-RUN mkdir -p /app/uploads /app/templates
+RUN mkdir -p /app/uploads /app/templates /app/hf_cache
 
 EXPOSE 8000
 

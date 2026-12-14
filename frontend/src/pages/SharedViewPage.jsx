@@ -63,9 +63,15 @@ export default function SharedViewPage() {
 
       <main className="flex-1 bg-light-surface-dim p-6 sm:p-10 flex items-center justify-center">
         {loading && (
-          <p className="font-body text-body-lg text-light-on-surface-variant">
-            Opening shared book…
-          </p>
+          <div className="inline-flex items-center gap-2 font-body text-body-lg text-light-on-surface-variant">
+            <span
+              className="material-symbols-outlined text-title-lg text-light-primary animate-spin"
+              aria-hidden="true"
+            >
+              progress_activity
+            </span>
+            <span>Opening shared book…</span>
+          </div>
         )}
         {!loading && error && (
           <div className="max-w-md bg-light-surface-container-low border border-light-outline-variant rounded p-6 text-center flex flex-col gap-3">

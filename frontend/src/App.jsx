@@ -12,6 +12,7 @@ import LandingPage from "./pages/LandingPage";
 import LibraryPage from "./pages/LibraryPage";
 import NewBookPage from "./pages/NewBookPage";
 import SharedViewPage from "./pages/SharedViewPage";
+import SpeechToTextPage from "./pages/SpeechToTextPage";
 
 export default function App() {
   return (
@@ -21,7 +22,9 @@ export default function App() {
       <Route path="/new" element={<NewBookPage />} />
       <Route path="/books/:bookId" element={<EditorPage />} />
       <Route path="/books/:bookId/import" element={<ImportPreviewPage />} />
+      <Route path="/books/:bookId/speech" element={<SpeechToTextPage />} />
       <Route path="/view/:token" element={<SharedViewPage />} />
+      <Route path="/view/:token/speech" element={<SpeechToTextPage sharedMode />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

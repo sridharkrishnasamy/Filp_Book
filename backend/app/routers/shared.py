@@ -107,11 +107,14 @@ async def attach_shared_page_photo(
 
 @router.delete("/{token}/pages/{pid}/photo")
 async def remove_shared_page_photo(
-    token: str, pid: str, db: Any = Depends(get_db)
+    token: str,
+    pid: str,
+    photo_url: str | None = Query(default=None),
+    db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     book = await _require_shared_book(db, token, require_edit=True)
     page = await _require_shared_page(db, book, pid)
-    return await delete_page_photo(db, page)
+    return await delete_page_photo(db, page, photo_url=photo_url)
 
 
 @router.delete("/{token}/pages/{pid}")

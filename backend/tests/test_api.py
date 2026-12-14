@@ -230,16 +230,46 @@ def test_edit_page_soft_delete_photo_share_export_and_storage(client):
     assert patched.json()["page"]["mood"] == "calm"
     assert patched.json()["page"]["weather"] == "rainy"
 
-    # Attach photo to entry
+    # Attach up to 3 photos to entry, enforce limit of 3, and delete a single photo
     img = Image.new("RGB", (300, 300), color=(200, 150, 120))
     buf = BytesIO()
     img.save(buf, format="JPEG")
+    photo_bytes = buf.getvalue()
+
     photo_res = client.post(
         f"/api/pages/{pid}/photo",
-        files={"file": ("entry.jpg", buf.getvalue(), "image/jpeg")},
+        files={"file": ("entry.jpg", photo_bytes, "image/jpeg")},
     )
     assert photo_res.status_code == 200
     assert photo_res.json()["page"]["photo_url"].startswith("/uploads/")
+    assert len(photo_res.json()["page"]["photo_urls"]) == 1
+
+    photo_res_2 = client.post(
+        f"/api/pages/{pid}/photo",
+        files={"file": ("entry2.jpg", photo_bytes, "image/jpeg")},
+    )
+    assert photo_res_2.status_code == 200
+    assert len(photo_res_2.json()["page"]["photo_urls"]) == 2
+
+    photo_res_3 = client.post(
+        f"/api/pages/{pid}/photo",
+        files={"file": ("entry3.jpg", photo_bytes, "image/jpeg")},
+    )
+    assert photo_res_3.status_code == 200
+    urls_three = photo_res_3.json()["page"]["photo_urls"]
+    assert len(urls_three) == 3
+    assert photo_res_3.json()["page"]["photo_url"] == urls_three[0]
+
+    photo_res_4 = client.post(
+        f"/api/pages/{pid}/photo",
+        files={"file": ("entry4.jpg", photo_bytes, "image/jpeg")},
+    )
+    assert photo_res_4.status_code == 400
+
+    del_one = client.delete(f"/api/pages/{pid}/photo", params={"photo_url": urls_three[1]})
+    assert del_one.status_code == 200
+    assert len(del_one.json()["page"]["photo_urls"]) == 2
+    assert del_one.json()["page"]["photo_url"] == urls_three[0]
 
     # Soft delete and restore (Undo)
     soft_del = client.delete(f"/api/pages/{pid}?soft=true")

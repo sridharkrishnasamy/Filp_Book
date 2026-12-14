@@ -5,7 +5,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   addDiaryEntry,
   addSharedDiaryEntry,
@@ -35,13 +35,16 @@ import {
 } from "../api/client";
 import CoverPage from "../components/CoverPage";
 import Flipbook, { buildFlipbookLayout } from "../components/Flipbook";
+import ImageCropModal from "../components/ImageCropModal";
 import MobileNav from "../components/MobileNav";
+import PhotoLightboxModal from "../components/PhotoLightboxModal";
 import {
   BACK_PHRASE_PRESETS,
   DAY_LETTERS,
   FONT_SIZE_OPTIONS,
   findTemplateDef,
   formatSidebarDate,
+  getPagePhotos,
   getTemplateLabel,
 } from "../utils/theme";
 
@@ -72,7 +75,9 @@ export default function EditorPage({ sharedToken = null } = {}) {
   const { bookId } = useParams();
   const isSharedMode = Boolean(sharedToken);
   const navigate = useNavigate();
+  const location = useLocation();
   const photoInputRef = useRef(null);
+  const pendingDraftRef = useRef(location.state?.entryDraft ? location.state : null);
 
   const [book, setBook] = useState(null);
   const [pages, setPages] = useState([]);
@@ -124,6 +129,17 @@ export default function EditorPage({ sharedToken = null } = {}) {
   const [pendingAction, setPendingAction] = useState(null); // fn to run after unsaved prompt
   const [toast, setToast] = useState(null);
   const [syncedLayout, setSyncedLayout] = useState(null);
+  const [cropQueue, setCropQueue] = useState([]);
+  const [cropTotal, setCropTotal] = useState(0);
+  const [cropSubmitting, setCropSubmitting] = useState(false);
+  const [editorLightbox, setEditorLightbox] = useState({ images: [], index: 0 });
+  const [busyAction, setBusyAction] = useState("");
+  const [busyLabel, setBusyLabel] = useState("");
+  const currentFlipIdxRef = useRef(0);
+  const pendingFlipPageIdRef = useRef(null);
+  const flipNonceRef = useRef(0);
+  const selectedPageIdRef = useRef(selectedPageId);
+  selectedPageIdRef.current = selectedPageId;
 
   const showToast = useCallback((message, undoPageId = null) => {
     setToast({ message, undoPageId });
@@ -161,9 +177,13 @@ export default function EditorPage({ sharedToken = null } = {}) {
         if (tplCatalog.length) setCatalog(tplCatalog);
 
         if (selectFirstIfUnset) {
-          const firstDiary = (detail.pages || []).find((p) => p.type === "diary");
-          setSelectedPageId(firstDiary ? firstDiary.id : null);
-          setPanelMode(firstDiary ? "entry" : "cover");
+          if (pendingDraftRef.current) {
+            setSelectedPageId(pendingDraftRef.current.targetPageId ?? null);
+          } else {
+            const firstDiary = (detail.pages || []).find((p) => p.type === "diary");
+            setSelectedPageId(firstDiary ? firstDiary.id : null);
+          }
+          setPanelMode("entry");
         }
         setError("");
       } catch (err) {
@@ -184,6 +204,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
     () => pages.find((p) => p.id === selectedPageId) || null,
     [pages, selectedPageId]
   );
+  const selectedPhotos = useMemo(() => getPagePhotos(selectedPage), [selectedPage]);
 
   const resetEntryForm = useCallback((page) => {
     if (page) {
@@ -204,8 +225,30 @@ export default function EditorPage({ sharedToken = null } = {}) {
   }, []);
 
   useEffect(() => {
+    if (loading) return;
+    if (pendingDraftRef.current) {
+      const { entryDraft = {}, insertedTranscript = "" } = pendingDraftRef.current;
+      pendingDraftRef.current = null;
+      setEditDate(entryDraft.date || todayDDMMYYYY());
+      setEditDay(entryDraft.day !== undefined ? entryDraft.day : null);
+      setEditMood(entryDraft.mood || "");
+      setEditWeather(entryDraft.weather || "");
+      const baseText = entryDraft.text || "";
+      const nextText = insertedTranscript
+        ? baseText.trim()
+          ? `${baseText.trimEnd()} ${insertedTranscript}`
+          : insertedTranscript
+        : baseText;
+      setEditText(nextText);
+      setEditGrateful(entryDraft.grateful || "");
+      if (insertedTranscript) {
+        setToast({ message: "Transcript inserted", undoPageId: null });
+      }
+      navigate(location.pathname, { replace: true, state: null });
+      return;
+    }
     resetEntryForm(selectedPage);
-  }, [selectedPage, resetEntryForm]);
+  }, [loading, selectedPage, resetEntryForm, navigate, location.pathname]);
 
   // Unsaved changes tracking
   const isCoverDirty = useMemo(() => {
@@ -310,9 +353,28 @@ export default function EditorPage({ sharedToken = null } = {}) {
     );
   }, [layout.items, entryFilter]);
 
-  const jumpToIndex = (index) => {
-    setTargetFlipRequest({ index, nonce: Date.now() });
-  };
+  const jumpToIndex = useCallback((index) => {
+    currentFlipIdxRef.current = index;
+    flipNonceRef.current += 1;
+    setTargetFlipRequest({ index, nonce: flipNonceRef.current });
+  }, []);
+
+  useEffect(() => {
+    const targetId = pendingFlipPageIdRef.current;
+    if (!targetId) return;
+    const idx = layout.items.findIndex((item) => item.page?.id === targetId);
+    if (idx !== -1) {
+      pendingFlipPageIdRef.current = null;
+      jumpToIndex(idx + 1);
+    }
+  }, [layout.items, jumpToIndex]);
+
+  const stayOrJumpToPage = useCallback((pageId, forceFocus = false) => {
+    if (!pageId) return;
+    if (forceFocus || currentFlipIdxRef.current === 0) {
+      pendingFlipPageIdRef.current = pageId;
+    }
+  }, []);
 
   const saveCurrentChanges = async () => {
     if (isCoverDirty && book) {
@@ -338,39 +400,48 @@ export default function EditorPage({ sharedToken = null } = {}) {
         showToast("Please write some entry text.");
         return false;
       }
+      setBusyAction("entry");
+      setBusyLabel(selectedPage ? "Saving entry..." : "Adding entry...");
       setSaveState("Saving...");
-      if (selectedPage) {
-        const pagePayload = {
-          date: editDate,
-          day: editDay,
-          clear_day: editDay === null,
-          text: editText,
-          mood: editMood || "",
-          weather: editWeather || "",
-          grateful: editGrateful,
-        };
-        const res = isSharedMode
-          ? await updateSharedPage(sharedToken, selectedPage.id, pagePayload)
-          : await updatePage(selectedPage.id, pagePayload);
-        setPages((prev) =>
-          prev.map((p) => (p.id === selectedPage.id ? res.page : p))
-        );
-      } else {
-        const entryPayload = {
-          date: editDate,
-          day: editDay,
-          text: editText,
-          mood: editMood || null,
-          weather: editWeather || null,
-          grateful: editGrateful.trim() || null,
-        };
-        const res = isSharedMode
-          ? await addSharedDiaryEntry(sharedToken, entryPayload)
-          : await addDiaryEntry(bookId, entryPayload);
-        await loadBook(false);
-        setSelectedPageId(res.page.id);
+      try {
+        if (selectedPage) {
+          const pagePayload = {
+            date: editDate,
+            day: editDay,
+            clear_day: editDay === null,
+            text: editText,
+            mood: editMood || "",
+            weather: editWeather || "",
+            grateful: editGrateful,
+          };
+          const res = isSharedMode
+            ? await updateSharedPage(sharedToken, selectedPage.id, pagePayload)
+            : await updatePage(selectedPage.id, pagePayload);
+          setPages((prev) =>
+            prev.map((p) => (p.id === selectedPage.id ? res.page : p))
+          );
+          stayOrJumpToPage(selectedPage.id, false);
+        } else {
+          const entryPayload = {
+            date: editDate,
+            day: editDay,
+            text: editText,
+            mood: editMood || null,
+            weather: editWeather || null,
+            grateful: editGrateful.trim() || null,
+          };
+          const res = isSharedMode
+            ? await addSharedDiaryEntry(sharedToken, entryPayload)
+            : await addDiaryEntry(bookId, entryPayload);
+          stayOrJumpToPage(res.page.id, true);
+          await loadBook(false);
+          setSelectedPageId(res.page.id);
+        }
+        setSaveState("Saved");
+      } finally {
+        setBusyAction("");
+        setBusyLabel("");
       }
-      setSaveState("Saved");
     }
     return true;
   };
@@ -404,12 +475,29 @@ export default function EditorPage({ sharedToken = null } = {}) {
     });
   };
 
+  const handleSelectPageFromFlipbook = useCallback(
+    (page) => {
+      if (!page?.id) return;
+      guardAction(() => {
+        setSelectedPageId(page.id);
+        setPanelMode("entry");
+        setShowEditor(true);
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hasUnsavedChanges]
+  );
+
   const handleSaveEntry = async (e) => {
     e?.preventDefault();
+    if (busyAction) return;
     if (!editText.trim()) {
       showToast("Please write some entry text.");
       return;
     }
+    const isCreating = !selectedPage;
+    setBusyAction("entry");
+    setBusyLabel(isCreating ? "Adding entry..." : "Saving entry...");
     setSaveState("Saving...");
     try {
       if (selectedPage) {
@@ -428,6 +516,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
         setPages((prev) =>
           prev.map((p) => (p.id === selectedPage.id ? res.page : p))
         );
+        stayOrJumpToPage(selectedPage.id, false);
         showToast("Entry saved");
       } else {
         const entryPayload = {
@@ -441,6 +530,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
         const res = isSharedMode
           ? await addSharedDiaryEntry(sharedToken, entryPayload)
           : await addDiaryEntry(bookId, entryPayload);
+        stayOrJumpToPage(res.page.id, true);
         await loadBook(false);
         setSelectedPageId(res.page.id);
         showToast("New entry added");
@@ -450,11 +540,15 @@ export default function EditorPage({ sharedToken = null } = {}) {
     } catch (err) {
       setSaveState("Error");
       showToast(err.message);
+    } finally {
+      setBusyAction("");
+      setBusyLabel("");
     }
   };
 
   const handleSaveCoverSettings = async (e) => {
     e?.preventDefault();
+    if (busyAction) return;
     if (!bookTitle.trim()) {
       showToast("Book name is required.");
       return;
@@ -463,18 +557,28 @@ export default function EditorPage({ sharedToken = null } = {}) {
       showToast("By (cover name) is required.");
       return;
     }
-    await handlePatchBook({
-      title: bookTitle.trim(),
-      author: bookAuthor.trim(),
-      grateful: bookGrateful,
-      font_size: bookFontSize,
-      cover_font_size: bookCoverFontSize,
-      back_text: bookBackText.trim() || "The End",
-    });
-    showToast("Cover & book details saved");
+    setBusyAction("cover");
+    setBusyLabel("Saving cover...");
+    try {
+      await handlePatchBook({
+        title: bookTitle.trim(),
+        author: bookAuthor.trim(),
+        grateful: bookGrateful,
+        font_size: bookFontSize,
+        cover_font_size: bookCoverFontSize,
+        back_text: bookBackText.trim() || "The End",
+      });
+      showToast("Cover & book details saved");
+    } finally {
+      setBusyAction("");
+      setBusyLabel("");
+    }
   };
 
   const handleSoftDeletePage = async (pid) => {
+    if (busyAction) return;
+    setBusyAction("delete");
+    setBusyLabel("Deleting entry...");
     try {
       if (isSharedMode) {
         await deleteSharedPage(sharedToken, pid, { soft: true });
@@ -489,13 +593,18 @@ export default function EditorPage({ sharedToken = null } = {}) {
       showToast("Entry deleted (8s to undo)", pid);
     } catch (err) {
       showToast(err.message);
+    } finally {
+      setBusyAction("");
+      setBusyLabel("");
     }
   };
 
   const handleUndoDelete = async () => {
-    if (!toast?.undoPageId) return;
+    if (!toast?.undoPageId || busyAction) return;
     const pid = toast.undoPageId;
     setToast(null);
+    setBusyAction("restore");
+    setBusyLabel("Restoring entry...");
     try {
       const res = isSharedMode
         ? await restoreSharedPage(sharedToken, pid)
@@ -506,43 +615,77 @@ export default function EditorPage({ sharedToken = null } = {}) {
       showToast("Entry restored");
     } catch (err) {
       showToast(err.message);
+    } finally {
+      setBusyAction("");
+      setBusyLabel("");
     }
   };
 
-  const handlePhotoUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file || !selectedPage) return;
+  const handlePhotoSelect = (e) => {
+    const files = Array.from(e.target.files || []);
+    if (photoInputRef.current) photoInputRef.current.value = "";
+    if (!files.length || !selectedPage) return;
+
+    const remaining = 3 - selectedPhotos.length;
+    if (remaining <= 0) {
+      showToast("Maximum of 3 images per entry reached.");
+      return;
+    }
+    const accepted = files.slice(0, remaining);
+    if (files.length > remaining) {
+      showToast(`Only ${remaining} more image${remaining === 1 ? "" : "s"} allowed (max 3).`);
+    }
+    setCropQueue(accepted);
+    setCropTotal(accepted.length);
+  };
+
+  const uploadReadyPhoto = async (fileToUpload) => {
+    if (!fileToUpload || !selectedPage) return;
+    setCropSubmitting(true);
+    setBusyAction("photo");
+    setBusyLabel("Uploading photo...");
     setSaveState("Saving...");
     try {
       const res = isSharedMode
-        ? await attachSharedPagePhoto(sharedToken, selectedPage.id, file)
-        : await attachPagePhoto(selectedPage.id, file);
+        ? await attachSharedPagePhoto(sharedToken, selectedPage.id, fileToUpload)
+        : await attachPagePhoto(selectedPage.id, fileToUpload);
       setPages((prev) => prev.map((p) => (p.id === selectedPage.id ? res.page : p)));
+      stayOrJumpToPage(selectedPage.id, false);
       setSaveState("Saved");
+      setCropQueue((prev) => prev.slice(1));
       showToast("Photo attached");
     } catch (err) {
       setSaveState("Error");
       showToast(err.message);
     } finally {
-      if (photoInputRef.current) photoInputRef.current.value = "";
+      setCropSubmitting(false);
+      setBusyAction("");
+      setBusyLabel("");
     }
   };
 
-  const handleRemovePhoto = async () => {
-    if (!selectedPage) return;
+  const handleRemovePhoto = async (photoUrl = null) => {
+    if (!selectedPage || busyAction) return;
+    setBusyAction("photo");
+    setBusyLabel("Removing photo...");
     try {
       const res = isSharedMode
-        ? await removeSharedPagePhoto(sharedToken, selectedPage.id)
-        : await removePagePhoto(selectedPage.id);
+        ? await removeSharedPagePhoto(sharedToken, selectedPage.id, photoUrl)
+        : await removePagePhoto(selectedPage.id, photoUrl);
       setPages((prev) => prev.map((p) => (p.id === selectedPage.id ? res.page : p)));
+      stayOrJumpToPage(selectedPage.id, false);
       showToast("Photo removed");
     } catch (err) {
       showToast(err.message);
+    } finally {
+      setBusyAction("");
+      setBusyLabel("");
     }
   };
 
   const handlePatchBook = async (patch) => {
     if (!book) return;
+    setBusyLabel((prev) => prev || "Saving book...");
     setSaveState("Saving...");
     try {
       if (isSharedMode) {
@@ -555,6 +698,8 @@ export default function EditorPage({ sharedToken = null } = {}) {
     } catch (err) {
       setSaveState("Error");
       showToast(err.message);
+    } finally {
+      setBusyLabel((prev) => (prev === "Saving book..." ? "" : prev));
     }
   };
 
@@ -603,19 +748,29 @@ export default function EditorPage({ sharedToken = null } = {}) {
   };
 
   const handleDeleteBook = async () => {
-    if (!book) return;
+    if (!book || busyAction) return;
+    setBusyAction("delete-book");
+    setBusyLabel("Deleting book...");
     try {
       await deleteBook(book.id);
       navigate("/library");
     } catch (err) {
       showToast(err.message);
+      setBusyAction("");
+      setBusyLabel("");
     }
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-light-surface flex items-center justify-center font-body text-body-lg text-light-on-surface-variant">
-        Opening diary…
+      <div className="min-h-screen bg-light-surface flex items-center justify-center gap-2 font-body text-body-lg text-light-on-surface-variant">
+        <span
+          className="material-symbols-outlined text-title-lg text-light-primary animate-spin"
+          aria-hidden="true"
+        >
+          progress_activity
+        </span>
+        <span>Opening diary…</span>
       </div>
     );
   }
@@ -686,11 +841,23 @@ export default function EditorPage({ sharedToken = null } = {}) {
               Shared edit access
             </span>
           )}
-          <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm shrink-0">
-            <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
-              check
+          <span
+            role={busyLabel ? "status" : undefined}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-label text-label-sm shrink-0 ${
+              busyLabel
+                ? "bg-light-primary-container text-light-on-primary-container"
+                : "bg-light-secondary-container text-light-on-secondary-container"
+            }`}
+          >
+            <span
+              className={`material-symbols-outlined text-label-lg ${
+                busyLabel ? "animate-spin" : ""
+              }`}
+              aria-hidden="true"
+            >
+              {busyLabel ? "progress_activity" : "check"}
             </span>
-            <span>{hasUnsavedChanges ? "Unsaved" : saveState}</span>
+            <span>{busyLabel || (hasUnsavedChanges ? "Unsaved" : saveState)}</span>
           </span>
         </div>
 
@@ -980,10 +1147,13 @@ export default function EditorPage({ sharedToken = null } = {}) {
               pages={pages}
               templateDef={activeTemplateDef}
               targetFlipRequest={targetFlipRequest}
+              activePageId={panelMode === "entry" ? selectedPageId : null}
               readOnly={isPreviewMode}
               onDeletePage={handleSoftDeletePage}
+              onSelectPage={handleSelectPageFromFlipbook}
               onLayoutChange={handleLayoutChange}
               onFlipIndexChange={(idx, items) => {
+                currentFlipIdxRef.current = idx;
                 if (hasUnsavedChanges) return;
                 if (idx === 0) {
                   setPanelMode("cover");
@@ -997,6 +1167,14 @@ export default function EditorPage({ sharedToken = null } = {}) {
                 }
                 const innerIdx = idx - 1;
                 if (innerIdx >= 0 && innerIdx < items.length) {
+                  const spreadIds = [
+                    items[innerIdx]?.page?.id,
+                    items[innerIdx + 1]?.page?.id,
+                  ].filter(Boolean);
+                  if (spreadIds.includes(selectedPageIdRef.current)) {
+                    setPanelMode("entry");
+                    return;
+                  }
                   const it = items[innerIdx];
                   if (it?.page?.type === "diary") {
                     setSelectedPageId(it.page.id);
@@ -1070,10 +1248,11 @@ export default function EditorPage({ sharedToken = null } = {}) {
               {panelMode === "entry" && selectedPage && (
                 <button
                   type="button"
+                  disabled={Boolean(busyAction)}
                   onClick={() => handleSoftDeletePage(selectedPage.id)}
-                  className="text-light-error font-label text-label-sm hover:underline"
+                  className="text-light-error font-label text-label-sm hover:underline disabled:opacity-50"
                 >
-                  Delete
+                  {busyAction === "delete" ? "Deleting..." : "Delete"}
                 </button>
               )}
               <button
@@ -1273,9 +1452,18 @@ export default function EditorPage({ sharedToken = null } = {}) {
 
               <button
                 type="submit"
-                className="mt-auto w-full py-2 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg hover:opacity-90"
+                disabled={Boolean(busyAction)}
+                className="mt-auto w-full py-2 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg hover:opacity-90 disabled:opacity-60 inline-flex items-center justify-center gap-2"
               >
-                Save cover
+                {busyAction === "cover" && (
+                  <span
+                    className="material-symbols-outlined text-title-sm animate-spin"
+                    aria-hidden="true"
+                  >
+                    progress_activity
+                  </span>
+                )}
+                <span>{busyAction === "cover" ? "Saving cover..." : "Save cover"}</span>
               </button>
             </form>
           ) : (
@@ -1396,20 +1584,46 @@ export default function EditorPage({ sharedToken = null } = {}) {
                 />
               </label>
 
-              {selectedPage?.photo_url && (
-                <div className="flex items-center justify-between gap-2 bg-light-surface-container rounded-md p-2 border border-light-outline-variant">
-                  <img
-                    src={selectedPage.photo_url}
-                    alt="Attached entry photo"
-                    className="w-10 h-10 rounded object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleRemovePhoto}
-                    className="text-light-error font-label text-label-sm hover:underline"
-                  >
-                    Remove photo
-                  </button>
+              {selectedPhotos.length > 0 && (
+                <div className="flex flex-col gap-1.5 bg-light-surface-container rounded-md p-2.5 border border-light-outline-variant">
+                  <div className="flex items-center justify-between">
+                    <span className="font-label text-label-sm text-light-on-surface-variant">
+                      Attached photos ({selectedPhotos.length}/3)
+                    </span>
+                    <span className="font-label text-[11px] text-light-on-surface-variant">
+                      Click to preview
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selectedPhotos.map((url, idx) => (
+                      <div key={`${url}-${idx}`} className="relative group">
+                        <button
+                          type="button"
+                          aria-label={`Preview attached photo ${idx + 1}`}
+                          onClick={() =>
+                            setEditorLightbox({ images: selectedPhotos, index: idx })
+                          }
+                          className="block rounded overflow-hidden border border-light-outline-variant bg-white hover:opacity-90 cursor-zoom-in"
+                        >
+                          <img
+                            src={url}
+                            alt={`Attached entry photo ${idx + 1}`}
+                            className="w-14 h-14 object-cover"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(busyAction)}
+                          aria-label={`Remove photo ${idx + 1}`}
+                          title="Remove photo"
+                          onClick={() => handleRemovePhoto(url)}
+                          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-light-error text-white text-xs leading-none inline-flex items-center justify-center shadow-sm disabled:opacity-50"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -1417,32 +1631,96 @@ export default function EditorPage({ sharedToken = null } = {}) {
                 <input
                   ref={photoInputRef}
                   type="file"
+                  multiple
                   accept=".png,.jpg,.jpeg,.webp,.gif"
-                  onChange={handlePhotoUpload}
+                  onChange={handlePhotoSelect}
+                  aria-label="Upload entry photos"
                   className="hidden"
                 />
-                <button
-                  type="button"
-                  disabled={!selectedPage}
-                  title={
-                    selectedPage
-                      ? "Attach a photo to this entry"
-                      : "Save entry first to attach a photo"
-                  }
-                  onClick={() => photoInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-light-surface-container border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:bg-light-surface-container-high disabled:opacity-50"
-                >
-                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                    add_photo_alternate
-                  </span>
-                  <span>Photo</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!selectedPage || selectedPhotos.length >= 3 || Boolean(busyAction)}
+                    title={
+                      !selectedPage
+                        ? "Save entry first to attach photos"
+                        : selectedPhotos.length >= 3
+                        ? "Maximum 3 images per entry reached"
+                        : "Select & crop up to 3 photos"
+                    }
+                    onClick={() => photoInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-light-surface-container border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:bg-light-surface-container-high disabled:opacity-50"
+                  >
+                    <span
+                      className={`material-symbols-outlined text-title-md ${
+                        busyAction === "photo" ? "animate-spin" : ""
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {busyAction === "photo" ? "progress_activity" : "add_photo_alternate"}
+                    </span>
+                    <span>
+                      {busyAction === "photo"
+                        ? "Updating..."
+                        : `Photo (${selectedPhotos.length}/3)`}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    title="Dictate entry text using Speech to Text"
+                    onClick={() => {
+                      const targetRoute = isSharedMode
+                        ? `/view/${sharedToken}/speech`
+                        : `/books/${book.id}/speech`;
+                      navigate(targetRoute, {
+                        state: {
+                          bookId: book.id,
+                          bookTitle: liveBook.title,
+                          sharedToken,
+                          pageId: selectedPage?.id || null,
+                          entryDraft: {
+                            date: editDate,
+                            day: editDay,
+                            mood: editMood,
+                            weather: editWeather,
+                            text: editText,
+                            grateful: editGrateful,
+                          },
+                        },
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-light-surface-container border border-light-outline-variant text-light-primary font-label text-label-sm hover:bg-light-surface-container-high"
+                  >
+                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                      mic
+                    </span>
+                    <span>Voice</span>
+                  </button>
+                </div>
 
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-5 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg hover:opacity-90"
+                  disabled={Boolean(busyAction)}
+                  className="inline-flex items-center gap-1.5 px-5 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg hover:opacity-90 disabled:opacity-60"
                 >
-                  {selectedPage ? "Save" : "Add entry"}
+                  {busyAction === "entry" && (
+                    <span
+                      className="material-symbols-outlined text-title-sm animate-spin"
+                      aria-hidden="true"
+                    >
+                      progress_activity
+                    </span>
+                  )}
+                  <span>
+                    {busyAction === "entry"
+                      ? selectedPage
+                        ? "Saving..."
+                        : "Adding..."
+                      : selectedPage
+                      ? "Save"
+                      : "Add entry"}
+                  </span>
                 </button>
               </div>
             </form>
@@ -1607,6 +1885,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
               </button>
               <button
                 type="button"
+                disabled={Boolean(busyAction)}
                 onClick={async () => {
                   const act = pendingAction;
                   const ok = await saveCurrentChanges();
@@ -1615,9 +1894,17 @@ export default function EditorPage({ sharedToken = null } = {}) {
                     act();
                   }
                 }}
-                className="px-5 py-2 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg hover:opacity-90"
+                className="px-5 py-2 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg hover:opacity-90 disabled:opacity-60 inline-flex items-center gap-2"
               >
-                Save
+                {busyAction === "entry" && (
+                  <span
+                    className="material-symbols-outlined text-title-sm animate-spin"
+                    aria-hidden="true"
+                  >
+                    progress_activity
+                  </span>
+                )}
+                <span>{busyAction === "entry" ? "Saving..." : "Save"}</span>
               </button>
             </div>
           </div>
@@ -1744,15 +2031,47 @@ export default function EditorPage({ sharedToken = null } = {}) {
               </button>
               <button
                 type="button"
+                disabled={Boolean(busyAction)}
                 onClick={handleDeleteBook}
-                className="px-4 py-2 rounded-md bg-light-error text-light-on-error font-label text-label-lg"
+                className="px-4 py-2 rounded-md bg-light-error text-light-on-error font-label text-label-lg disabled:opacity-60 inline-flex items-center gap-2"
               >
-                Confirm delete
+                {busyAction === "delete-book" && (
+                  <span
+                    className="material-symbols-outlined text-title-sm animate-spin"
+                    aria-hidden="true"
+                  >
+                    progress_activity
+                  </span>
+                )}
+                <span>{busyAction === "delete-book" ? "Deleting..." : "Confirm delete"}</span>
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* Image Crop Modal before adding photo */}
+      <ImageCropModal
+        file={cropQueue[0] || null}
+        queueLabel={
+          cropTotal > 1 ? `(${cropTotal - cropQueue.length + 1} of ${cropTotal})` : ""
+        }
+        submitting={cropSubmitting}
+        onCancel={() => {
+          setCropQueue([]);
+          setCropTotal(0);
+        }}
+        onAddOriginal={(origFile) => uploadReadyPhoto(origFile)}
+        onCropAndAdd={(croppedFile) => uploadReadyPhoto(croppedFile)}
+      />
+
+      {/* Photo Lightbox Preview Modal */}
+      <PhotoLightboxModal
+        images={editorLightbox.images}
+        activeIndex={editorLightbox.index}
+        onIndexChange={(idx) => setEditorLightbox((prev) => ({ ...prev, index: idx }))}
+        onClose={() => setEditorLightbox({ images: [], index: 0 })}
+      />
 
       {/* Bottom-Center Undo / Status Toast */}
       {toast && (

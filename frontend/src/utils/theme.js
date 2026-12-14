@@ -141,6 +141,17 @@ export function formatBalancedCoverTitle(title) {
   return `${words.slice(0, bestSplit).join(" ")}\n${words.slice(bestSplit).join(" ")}`;
 }
 
+export function getPagePhotos(page) {
+  if (!page) return [];
+  const list = Array.isArray(page.photo_urls)
+    ? page.photo_urls.filter((u) => typeof u === "string" && u)
+    : [];
+  if (page.photo_url && !list.includes(page.photo_url)) {
+    return [page.photo_url, ...list].slice(0, 3);
+  }
+  return list.slice(0, 3);
+}
+
 export const BACK_PHRASE_PRESETS = [
   "The End",
   "To be continued...",

@@ -136,8 +136,8 @@ async def build_book_backup_response(db: Any, book: dict[str, Any]) -> Streaming
         zf.writestr("book.json", json.dumps(bundle, indent=2, ensure_ascii=False))
         seen_files: set[str] = set()
         for page in pages:
-            for field in ("url", "photo_url"):
-                url = page.get(field)
+            photo_list = [u for u in (page.get("photo_urls") or []) if isinstance(u, str)]
+            for url in [page.get("url"), page.get("photo_url"), *photo_list]:
                 if url and url.startswith("/uploads/"):
                     fname = url.removeprefix("/uploads/").strip("/")
                     if fname and fname not in seen_files:
@@ -239,6 +239,8 @@ async def delete_book(bid: str, db: Any = Depends(get_db)) -> dict[str, Any]:
     for page in all_pages:
         delete_upload_file(page.get("url"), settings.uploads_dir)
         delete_upload_file(page.get("photo_url"), settings.uploads_dir)
+        for p_url in page.get("photo_urls") or []:
+            delete_upload_file(p_url, settings.uploads_dir)
 
     del_pages = await db.pages.delete_many({"book_id": book["_id"]})
     await db.books.delete_one({"_id": book["_id"]})

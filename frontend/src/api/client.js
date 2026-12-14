@@ -135,8 +135,9 @@ export function attachPagePhoto(pageId, file) {
   });
 }
 
-export function removePagePhoto(pageId) {
-  return requestJson(`/api/pages/${encodeURIComponent(pageId)}/photo`, {
+export function removePagePhoto(pageId, photoUrl = null) {
+  const qs = photoUrl ? `?photo_url=${encodeURIComponent(photoUrl)}` : "";
+  return requestJson(`/api/pages/${encodeURIComponent(pageId)}/photo${qs}`, {
     method: "DELETE",
   });
 }
@@ -212,9 +213,10 @@ export function attachSharedPagePhoto(token, pageId, file) {
   );
 }
 
-export function removeSharedPagePhoto(token, pageId) {
+export function removeSharedPagePhoto(token, pageId, photoUrl = null) {
+  const qs = photoUrl ? `?photo_url=${encodeURIComponent(photoUrl)}` : "";
   return requestJson(
-    `/api/shared/${encodeURIComponent(token)}/pages/${encodeURIComponent(pageId)}/photo`,
+    `/api/shared/${encodeURIComponent(token)}/pages/${encodeURIComponent(pageId)}/photo${qs}`,
     {
       method: "DELETE",
     }
@@ -254,6 +256,21 @@ export function getSharedExportBackupUrl(token) {
 
 export function getSharedExportPdfUrl(token) {
   return `/api/shared/${encodeURIComponent(token)}/export-pdf`;
+}
+
+export function transcribeSpeechChunk(
+  audioBlob,
+  { language = "ta-tanglish", autoPunctuate = true, context = "" } = {}
+) {
+  const fd = new FormData();
+  fd.append("file", audioBlob, "chunk.wav");
+  fd.append("language", language);
+  fd.append("auto_punctuate", autoPunctuate ? "true" : "false");
+  if (context) fd.append("context", context.slice(-120));
+  return requestJson("/api/stt/transcribe", {
+    method: "POST",
+    body: fd,
+  });
 }
 
 export function uploadFiles(bookId, files, onProgress) {

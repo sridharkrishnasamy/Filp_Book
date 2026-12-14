@@ -80,9 +80,27 @@ async def apply_page_update(
     return {"ok": True, "page": serialize_doc(fresh)}
 
 
+MAX_ENTRY_PHOTOS = 3
+
+
+def get_page_photos(page: dict[str, Any]) -> list[str]:
+    urls = [u for u in (page.get("photo_urls") or []) if isinstance(u, str) and u]
+    legacy = page.get("photo_url")
+    if legacy and legacy not in urls:
+        urls.insert(0, legacy)
+    return urls[:MAX_ENTRY_PHOTOS]
+
+
 async def save_page_photo(
     db: Any, page: dict[str, Any], file: UploadFile
 ) -> dict[str, Any]:
+    existing = get_page_photos(page)
+    if len(existing) >= MAX_ENTRY_PHOTOS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Maximum of {MAX_ENTRY_PHOTOS} images per entry allowed.",
+        )
+
     filename = file.filename or "photo.jpg"
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext not in IMG_EXT:
@@ -103,17 +121,35 @@ async def save_page_photo(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    delete_upload_file(page.get("photo_url"), settings.uploads_dir)
     photo_url = f"/uploads/{out_name}"
-    await db.pages.update_one({"_id": page["_id"]}, {"$set": {"photo_url": photo_url}})
+    next_urls = [*existing, photo_url]
+    await db.pages.update_one(
+        {"_id": page["_id"]},
+        {"$set": {"photo_urls": next_urls, "photo_url": next_urls[0]}},
+    )
     await db.books.update_one({"_id": page["book_id"]}, {"$set": {"updated": _now_iso()}})
     fresh = await db.pages.find_one({"_id": page["_id"]})
     return {"ok": True, "page": serialize_doc(fresh)}
 
 
-async def delete_page_photo(db: Any, page: dict[str, Any]) -> dict[str, Any]:
-    delete_upload_file(page.get("photo_url"), settings.uploads_dir)
-    await db.pages.update_one({"_id": page["_id"]}, {"$set": {"photo_url": None}})
+async def delete_page_photo(
+    db: Any, page: dict[str, Any], photo_url: str | None = None
+) -> dict[str, Any]:
+    existing = get_page_photos(page)
+    if photo_url:
+        if photo_url in existing:
+            delete_upload_file(photo_url, settings.uploads_dir)
+        next_urls = [u for u in existing if u != photo_url]
+    else:
+        for url in existing:
+            delete_upload_file(url, settings.uploads_dir)
+        next_urls = []
+
+    await db.pages.update_one(
+        {"_id": page["_id"]},
+        {"$set": {"photo_urls": next_urls, "photo_url": next_urls[0] if next_urls else None}},
+    )
+    await db.books.update_one({"_id": page["book_id"]}, {"$set": {"updated": _now_iso()}})
     fresh = await db.pages.find_one({"_id": page["_id"]})
     return {"ok": True, "page": serialize_doc(fresh)}
 
@@ -130,7 +166,8 @@ async def perform_delete_page(
 
     if page.get("type") == "image":
         delete_upload_file(page.get("url"), settings.uploads_dir)
-    delete_upload_file(page.get("photo_url"), settings.uploads_dir)
+    for url in get_page_photos(page):
+        delete_upload_file(url, settings.uploads_dir)
 
     await db.pages.delete_one({"_id": page["_id"]})
     await db.books.update_one(
@@ -165,9 +202,11 @@ async def attach_page_photo(
 
 
 @router.delete("/{pid}/photo")
-async def remove_page_photo(pid: str, db: Any = Depends(get_db)) -> dict[str, Any]:
+async def remove_page_photo(
+    pid: str, photo_url: str | None = Query(default=None), db: Any = Depends(get_db)
+) -> dict[str, Any]:
     page = await _require_page(db, pid)
-    return await delete_page_photo(db, page)
+    return await delete_page_photo(db, page, photo_url=photo_url)
 
 
 @router.delete("/{pid}")

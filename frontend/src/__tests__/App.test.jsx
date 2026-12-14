@@ -11,7 +11,10 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-pageflip", () => {
-  const MockFlipBook = React.forwardRef(function MockFlipBook({ children }, ref) {
+  const MockFlipBook = React.forwardRef(function MockFlipBook(
+    { children, startPage = 0 },
+    ref
+  ) {
     React.useImperativeHandle(ref, () => ({
       pageFlip: () => ({
         flipPrev: vi.fn(),
@@ -20,7 +23,11 @@ vi.mock("react-pageflip", () => {
         turnToPage: vi.fn(),
       }),
     }));
-    return <div data-testid="flipbook-mock">{children}</div>;
+    return (
+      <div data-testid="flipbook-mock" data-start-page={String(startPage)}>
+        {children}
+      </div>
+    );
   });
   return { default: MockFlipBook };
 });
@@ -58,7 +65,22 @@ vi.mock("../api/client", () => ({
   getExportPdfUrl: vi.fn(() => "/api/books/book-1/export-pdf"),
   getSharedExportBackupUrl: vi.fn(() => "/api/shared/tok-1/export"),
   getSharedExportPdfUrl: vi.fn(() => "/api/shared/tok-1/export-pdf"),
+  transcribeSpeechChunk: vi.fn(),
   uploadFiles: vi.fn(),
+}));
+
+const mockRecorder = {
+  pause: vi.fn(),
+  resume: vi.fn(),
+  stop: vi.fn(),
+};
+vi.mock("../utils/audioRecorder", () => ({
+  startMicRecorder: vi.fn(async ({ onChunk }) => {
+    setTimeout(() => {
+      onChunk?.(new Blob(["wav"], { type: "audio/wav" }));
+    }, 0);
+    return mockRecorder;
+  }),
 }));
 
 import * as api from "../api/client";
@@ -324,5 +346,331 @@ describe("Flipbook Diary Mockup UI", () => {
       expect(screen.getByText("Shared edit access")).toBeInTheDocument();
     });
     expect(screen.getByDisplayValue("Shared entry text")).toBeInTheDocument();
+  });
+
+  it("opens Speech to Text from Voice button, selects Entry date, converts Tamil to Tanglish, and appends into entry", async () => {
+    api.transcribeSpeechChunk.mockResolvedValue({
+      text: "naan innaikku office poren.",
+      language: "ta-tanglish",
+      detected_language: "ta",
+    });
+
+    const user = userEvent.setup();
+    renderRoute("/books/book-1");
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("First day entry")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /voice/i }));
+    await waitFor(() => {
+      expect(screen.getAllByRole("heading", { name: "Speech to text" }).length).toBeGreaterThan(0);
+    });
+
+    // Entry date defaults to present (today YYYY-MM-DD) and lets user choose past/present/future dates
+    const d = new Date();
+    const todayIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const entryDateInput = screen.getByLabelText("Entry date");
+    expect(entryDateInput).toHaveValue(todayIso);
+    expect(screen.getByLabelText("Spoken language")).toHaveValue("ta-tanglish");
+
+    await user.clear(entryDateInput);
+    await user.type(entryDateInput, "2027-01-15");
+    expect(entryDateInput).toHaveValue("2027-01-15");
+
+    await user.click(screen.getByRole("button", { name: "Toggle microphone" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Transcribed diary text")).toHaveValue(
+        "naan innaikku office poren."
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: /insert into entry/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByDisplayValue("First day entry naan innaikku office poren.")
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByDisplayValue("15/01/2027")).toBeInTheDocument();
+  });
+
+  it("lands on Entry tab even when a newly created book has 0 entries", async () => {
+    api.getBook.mockResolvedValueOnce({
+      book: {
+        id: "book-empty",
+        title: "Fresh Book",
+        author: "Priya",
+        grateful: "",
+        template: "theme:cream",
+        font: "Caveat",
+        created: "2026-12-14T00:00:00Z",
+        page_count: 0,
+      },
+      pages: [],
+    });
+
+    renderRoute("/books/book-empty");
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText("What happened today?")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Cover preview")).not.toBeInTheDocument();
+  });
+
+  it("supports up to 3 entry photos with crop dialog and lightbox preview", async () => {
+    const user = userEvent.setup();
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:mock-preview");
+    URL.revokeObjectURL = vi.fn();
+
+    try {
+      const photos = [];
+      api.getBook.mockResolvedValue({
+        book: {
+          id: "book-photos",
+          title: "Photo Book",
+          author: "Aria",
+          grateful: "",
+          template: "theme:cream",
+          font: "Caveat",
+          font_size: "normal",
+          cover_font_size: "large",
+          back_text: "The End",
+          page_count: 1,
+          share_token: null,
+          share_can_edit: false,
+        },
+        pages: [
+          {
+            id: "page-1",
+            book_id: "book-photos",
+            type: "diary",
+            date: "14/12/2026",
+            day: 0,
+            text: "Sunny day at the park.",
+            mood: "happy",
+            weather: "sunny",
+            photo_url: null,
+            photo_urls: [],
+          },
+        ],
+      });
+      api.attachPagePhoto.mockImplementation(async (_pid, file) => {
+        photos.push(`/uploads/${file.name}`);
+        return {
+          page: {
+            id: "page-1",
+            book_id: "book-photos",
+            type: "diary",
+            date: "14/12/2026",
+            day: 0,
+            text: "Sunny day at the park.",
+            mood: "happy",
+            weather: "sunny",
+            photo_url: photos[0] || null,
+            photo_urls: [...photos],
+          },
+        };
+      });
+      api.removePagePhoto.mockImplementation(async (_pid, targetUrl) => {
+        const idx = photos.indexOf(targetUrl);
+        if (idx !== -1) photos.splice(idx, 1);
+        return {
+          page: {
+            id: "page-1",
+            book_id: "book-photos",
+            type: "diary",
+            date: "14/12/2026",
+            day: 0,
+            text: "Sunny day at the park.",
+            mood: "happy",
+            weather: "sunny",
+            photo_url: photos[0] || null,
+            photo_urls: [...photos],
+          },
+        };
+      });
+
+      renderRoute("/books/book-photos");
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: /photo \(0\/3\)/i })).toBeInTheDocument();
+      });
+
+      const fileInput = screen.getByLabelText("Upload entry photos");
+      const files = [
+        new File(["a"], "one.jpg", { type: "image/jpeg" }),
+        new File(["b"], "two.jpg", { type: "image/jpeg" }),
+        new File(["c"], "three.jpg", { type: "image/jpeg" }),
+      ];
+      await user.upload(fileInput, files);
+
+      for (let i = 0; i < 3; i += 1) {
+        const dialog = await screen.findByRole("dialog", { name: "Crop photo" });
+        expect(dialog).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Add original" }));
+      }
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: /photo \(3\/3\)/i })).toBeDisabled();
+      });
+      expect(screen.getByTestId("page-indicator")).toHaveTextContent("page 2 of 4");
+      expect(screen.getByTestId("flipbook-mock")).toHaveAttribute("data-start-page", "1");
+      expect(screen.getByText("Attached photos (3/3)")).toBeInTheDocument();
+
+      // Clicking photo directly on the DiaryPage opens lightbox and stays on page 2
+      await user.click(screen.getByRole("button", { name: "Preview entry photo 1" }));
+      expect(await screen.findByRole("dialog", { name: "Image preview" })).toBeInTheDocument();
+      expect(screen.getByText("Photo 1 of 3")).toBeInTheDocument();
+      expect(screen.getByTestId("page-indicator")).toHaveTextContent("page 2 of 4");
+      await user.click(screen.getByRole("button", { name: "Close preview" }));
+
+      await user.click(screen.getByRole("button", { name: "Preview attached photo 1" }));
+      const lightbox = await screen.findByRole("dialog", { name: "Image preview" });
+      expect(lightbox).toBeInTheDocument();
+      expect(screen.getByText("Photo 1 of 3")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Next photo" }));
+      expect(screen.getByText("Photo 2 of 3")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Close preview" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog", { name: "Image preview" })).not.toBeInTheDocument();
+      });
+
+      await user.click(screen.getByRole("button", { name: "Remove photo 1" }));
+      await waitFor(() => {
+        expect(screen.getByText("Attached photos (2/3)")).toBeInTheDocument();
+      });
+      expect(screen.getByTestId("page-indicator")).toHaveTextContent("page 2 of 4");
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+    }
+  });
+
+  it("stays on the active page after editing, saving, or adding a new entry", async () => {
+    const user = userEvent.setup();
+    const pagesState = [
+      {
+        id: "p1",
+        book_id: "book-1",
+        type: "diary",
+        date: "23/10/2025",
+        day: 3,
+        text: "First day entry",
+        mood: "happy",
+        weather: "sunny",
+      },
+      {
+        id: "p2",
+        book_id: "book-1",
+        type: "diary",
+        date: "24/10/2025",
+        day: 4,
+        text: "Second day entry",
+      },
+      {
+        id: "p3",
+        book_id: "book-1",
+        type: "diary",
+        date: "25/10/2025",
+        day: 5,
+        text: "Third day entry",
+      },
+    ];
+
+    api.getBook.mockImplementation(async () => ({
+      book: {
+        id: "book-1",
+        title: "Our Memories",
+        author: "Priya",
+        grateful: "Warm sunlight",
+        template: "theme:cream",
+        font: "Caveat",
+        page_count: pagesState.length,
+      },
+      pages: pagesState.map((p) => ({ ...p })),
+    }));
+    api.updatePage.mockImplementation(async (pid, patch) => {
+      const idx = pagesState.findIndex((p) => p.id === pid);
+      if (idx !== -1) {
+        pagesState[idx] = { ...pagesState[idx], ...patch };
+      }
+      return { page: pagesState[idx] };
+    });
+    api.addDiaryEntry.mockImplementation(async (_bid, payload) => {
+      const created = {
+        id: "p4",
+        book_id: "book-1",
+        type: "diary",
+        ...payload,
+      };
+      pagesState.push(created);
+      return { page: created };
+    });
+
+    renderRoute("/books/book-1");
+    await waitFor(() => {
+      expect(screen.getByTestId("page-indicator")).toHaveTextContent("page 1 of 6");
+    });
+
+    // Jump to page 3 (second diary entry)
+    const jumpInput = screen.getByLabelText("Jump to page");
+    await user.clear(jumpInput);
+    await user.type(jumpInput, "3");
+    await user.click(screen.getByRole("button", { name: "Go" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("page-indicator")).toHaveTextContent("page 3 of 6");
+    });
+    expect(screen.getByTestId("flipbook-mock")).toHaveAttribute("data-start-page", "2");
+
+    // Click on-page Edit button for page 4 (25/10/2025) to switch editor cleanly
+    await user.click(screen.getByRole("button", { name: "Edit entry 25/10/2025" }));
+    expect(screen.getByDisplayValue("Third day entry")).toBeInTheDocument();
+
+    // Switch back to page 3 (24/10/2025) and verify loading state during save
+    await user.click(screen.getByRole("button", { name: "Edit entry 24/10/2025" }));
+    let resolveSave;
+    api.updatePage.mockImplementationOnce(
+      (pid, patch) =>
+        new Promise((resolve) => {
+          resolveSave = () => {
+            const idx = pagesState.findIndex((p) => p.id === pid);
+            if (idx !== -1) pagesState[idx] = { ...pagesState[idx], ...patch };
+            resolve({ page: pagesState[idx] });
+          };
+        })
+    );
+
+    const textarea = screen.getByPlaceholderText("What happened today?");
+    await user.type(textarea, " — edited in place");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Saving entry...")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Saving..." })).toBeDisabled();
+    resolveSave();
+
+    await waitFor(() => {
+      expect(api.updatePage).toHaveBeenCalledWith(
+        "p2",
+        expect.objectContaining({ text: "Second day entry — edited in place" })
+      );
+    });
+    expect(screen.getByTestId("page-indicator")).toHaveTextContent("page 3 of 6");
+    expect(screen.getByTestId("flipbook-mock")).toHaveAttribute("data-start-page", "2");
+
+    // Create a brand new entry -> must jump directly to the new entry page (page 5 of 6), not front cover
+    await user.click(screen.getByRole("button", { name: "Add entry" }));
+    const newTextarea = screen.getByPlaceholderText("What happened today?");
+    await user.type(newTextarea, "Fourth brand new entry");
+    const addButtons = screen.getAllByRole("button", { name: "Add entry" });
+    await user.click(addButtons[addButtons.length - 1]);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("page-indicator")).toHaveTextContent("page 5 of 6");
+    });
+    expect(screen.getByTestId("flipbook-mock")).toHaveAttribute("data-start-page", "4");
   });
 });

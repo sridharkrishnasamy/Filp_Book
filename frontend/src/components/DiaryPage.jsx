@@ -4,8 +4,10 @@
  * Updated: 2026-12-11
  */
 
-import React from "react";
-import { BODY_SCALE_MAP, DAY_LETTERS } from "../utils/theme";
+import React, { createContext, useContext } from "react";
+import { BODY_SCALE_MAP, DAY_LETTERS, getPagePhotos } from "../utils/theme";
+
+export const ActivePageContext = createContext(null);
 
 export const DAYX = [72.4, 76.04, 79.62, 83.14, 86.39, 89.71, 93.1];
 export const WEATHERX = { sunny: 79.17, cloudy: 83.79, rainy: 88.35, windy: 92.58 };
@@ -40,6 +42,10 @@ const WEATHER_ICONS = {
   windy: { icon: "air", label: "Windy" },
 };
 
+const stopPageFlipEvent = (e) => {
+  e.stopPropagation();
+};
+
 const DiaryPage = React.forwardRef(function DiaryPage(
   {
     page,
@@ -51,15 +57,22 @@ const DiaryPage = React.forwardRef(function DiaryPage(
     fontSize = "normal",
     isContinuation = false,
     isBlank = false,
+    isSelected = false,
     pageNumber,
     readOnly = false,
     onDelete,
+    onSelect,
+    onPhotoClick,
   },
   ref
 ) {
+  const contextActivePageId = useContext(ActivePageContext);
+  const effectiveSelected =
+    isSelected || (Boolean(page?.id) && contextActivePageId === page.id);
   const fontFamily = FONT_FAMILIES[fontName] || FONT_FAMILIES.Caveat;
   const bodyScale = BODY_SCALE_MAP[fontSize] || 1;
   const gratefulText = page?.grateful ?? bookGrateful ?? "";
+  const photos = getPagePhotos(page);
   const usesDiaryImage = template === "theme:cream" || template === "theme:handmade";
   const [kind, val] = (template || "theme:cream").split(":");
   const themeClass =
@@ -68,6 +81,73 @@ const DiaryPage = React.forwardRef(function DiaryPage(
     kind === "img"
       ? { backgroundImage: `url('/templates/${encodeURIComponent(val)}')` }
       : undefined;
+
+  const renderEditBadge = () => {
+    if (readOnly || isContinuation || !onSelect || !page?.id) return null;
+    if (effectiveSelected) {
+      return (
+        <span
+          data-no-flip="true"
+          className="no-print absolute top-1.5 left-2 z-[6] inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-label text-[10px] shadow-sm pointer-events-none"
+          aria-label="Currently editing this page"
+        >
+          <span className="material-symbols-outlined text-[12px] pointer-events-none" aria-hidden="true">
+            edit
+          </span>
+          <span className="pointer-events-none">Editing</span>
+        </span>
+      );
+    }
+    return (
+      <button
+        type="button"
+        data-no-flip="true"
+        aria-label={`Edit entry ${page.date || pageNumber || ""}`.trim()}
+        title="Click to edit this page"
+        onMouseDown={stopPageFlipEvent}
+        onMouseUp={stopPageFlipEvent}
+        onPointerDown={stopPageFlipEvent}
+        onPointerUp={stopPageFlipEvent}
+        onTouchStart={stopPageFlipEvent}
+        onTouchEnd={stopPageFlipEvent}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect(page);
+        }}
+        className="no-print absolute top-1.5 left-2 z-[6] inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-light-surface-container-low/95 border border-light-outline-variant text-light-primary hover:bg-light-primary hover:text-light-on-primary font-label text-[10px] shadow-sm transition-colors"
+      >
+        <span className="material-symbols-outlined text-[12px] pointer-events-none" aria-hidden="true">
+          edit
+        </span>
+        <span className="pointer-events-none">Edit</span>
+      </button>
+    );
+  };
+
+  const renderDeleteButton = () => {
+    if (readOnly || isContinuation || !onDelete || !page?.id) return null;
+    return (
+      <button
+        type="button"
+        data-no-flip="true"
+        className="del-btn no-print"
+        title="Delete entry"
+        aria-label="Delete entry"
+        onMouseDown={stopPageFlipEvent}
+        onMouseUp={stopPageFlipEvent}
+        onPointerDown={stopPageFlipEvent}
+        onPointerUp={stopPageFlipEvent}
+        onTouchStart={stopPageFlipEvent}
+        onTouchEnd={stopPageFlipEvent}
+        onClick={(e) => {
+          e.stopPropagation();
+          onDelete(page.id);
+        }}
+      >
+        ×
+      </button>
+    );
+  };
 
   if (isBlank) {
     if (usesDiaryImage) {
@@ -137,30 +217,44 @@ const DiaryPage = React.forwardRef(function DiaryPage(
         <div className="f body" style={{ fontFamily }}>
           {text}
         </div>
-        {!isContinuation && page.photo_url && (
-          <img
-            src={page.photo_url}
-            alt="Entry attachment"
-            className="absolute right-[7%] bottom-[14%] w-16 h-16 object-cover rounded border border-light-outline-variant shadow-sm rotate-2 z-[2]"
-          />
+        {!isContinuation && photos.length > 0 && (
+          <div className="absolute right-[6%] bottom-[14.5%] z-[4] flex items-end gap-1.5">
+            {photos.map((url, pIdx) => (
+              <button
+                key={`${url}-${pIdx}`}
+                type="button"
+                data-no-flip="true"
+                aria-label={`Preview entry photo ${pIdx + 1}`}
+                onMouseDown={stopPageFlipEvent}
+                onMouseUp={stopPageFlipEvent}
+                onPointerDown={stopPageFlipEvent}
+                onPointerUp={stopPageFlipEvent}
+                onTouchStart={stopPageFlipEvent}
+                onTouchEnd={stopPageFlipEvent}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPhotoClick?.(photos, pIdx);
+                }}
+                className={`p-0.5 bg-white rounded border border-light-outline-variant shadow-sm hover:scale-105 transition-transform cursor-zoom-in ${
+                  pIdx === 0 ? "rotate-2" : pIdx === 1 ? "-rotate-2" : "rotate-1"
+                }`}
+              >
+                <img
+                  src={url}
+                  alt={`Entry attachment ${pIdx + 1}`}
+                  className={`pointer-events-none ${
+                    photos.length === 1 ? "w-16 h-16" : "w-12 h-12"
+                  } object-cover rounded-[2px]`}
+                />
+              </button>
+            ))}
+          </div>
         )}
         <div className="f grat" style={{ fontFamily }}>
           {gratefulText}
         </div>
-        {!readOnly && !isContinuation && onDelete && (
-          <button
-            type="button"
-            className="del-btn no-print"
-            title="Delete entry"
-            aria-label="Delete entry"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete(page.id);
-            }}
-          >
-            ×
-          </button>
-        )}
+        {renderEditBadge()}
+        {renderDeleteButton()}
       </div>
     );
   }
@@ -245,20 +339,40 @@ const DiaryPage = React.forwardRef(function DiaryPage(
           </div>
         )}
 
-        {!readOnly && !isContinuation && onDelete && (
-          <button
-            type="button"
-            className="del-btn no-print"
-            title="Delete entry"
-            aria-label="Delete entry"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete(page.id);
-            }}
-          >
-            ×
-          </button>
+        {!isContinuation && photos.length > 0 && (
+          <div className="absolute right-[6%] bottom-[14.5%] z-[4] flex items-end gap-1.5">
+            {photos.map((url, pIdx) => (
+              <button
+                key={`${url}-${pIdx}`}
+                type="button"
+                data-no-flip="true"
+                aria-label={`Preview entry photo ${pIdx + 1}`}
+                onMouseDown={stopPageFlipEvent}
+                onMouseUp={stopPageFlipEvent}
+                onPointerDown={stopPageFlipEvent}
+                onPointerUp={stopPageFlipEvent}
+                onTouchStart={stopPageFlipEvent}
+                onTouchEnd={stopPageFlipEvent}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPhotoClick?.(photos, pIdx);
+                }}
+                className="p-0.5 bg-white rounded border border-light-outline-variant shadow-sm hover:scale-105 transition-transform cursor-zoom-in"
+              >
+                <img
+                  src={url}
+                  alt={`Entry attachment ${pIdx + 1}`}
+                  className={`pointer-events-none ${
+                    photos.length === 1 ? "w-14 h-14" : "w-11 h-11"
+                  } object-cover rounded-[2px]`}
+                />
+              </button>
+            ))}
+          </div>
         )}
+
+        {renderEditBadge()}
+        {renderDeleteButton()}
       </div>
     );
   }
@@ -344,13 +458,33 @@ const DiaryPage = React.forwardRef(function DiaryPage(
           {text}
         </p>
 
-        {!isContinuation && page.photo_url && (
-          <div className="mt-2 inline-block bg-white p-1 rounded-sm border border-light-outline-variant shadow-sm">
-            <img
-              src={page.photo_url}
-              alt="Entry attachment"
-              className="max-h-20 w-auto object-cover rounded-sm"
-            />
+        {!isContinuation && photos.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {photos.map((url, pIdx) => (
+              <button
+                key={`${url}-${pIdx}`}
+                type="button"
+                data-no-flip="true"
+                aria-label={`Preview entry photo ${pIdx + 1}`}
+                onMouseDown={stopPageFlipEvent}
+                onMouseUp={stopPageFlipEvent}
+                onPointerDown={stopPageFlipEvent}
+                onPointerUp={stopPageFlipEvent}
+                onTouchStart={stopPageFlipEvent}
+                onTouchEnd={stopPageFlipEvent}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPhotoClick?.(photos, pIdx);
+                }}
+                className="bg-white p-1 rounded-sm border border-light-outline-variant shadow-sm hover:scale-105 transition-transform cursor-zoom-in"
+              >
+                <img
+                  src={url}
+                  alt={`Entry attachment ${pIdx + 1}`}
+                  className="pointer-events-none max-h-20 w-auto object-cover rounded-sm"
+                />
+              </button>
+            ))}
           </div>
         )}
       </div>
@@ -381,20 +515,8 @@ const DiaryPage = React.forwardRef(function DiaryPage(
         )}
       </div>
 
-      {!readOnly && !isContinuation && onDelete && (
-        <button
-          type="button"
-          className="del-btn no-print"
-          title="Delete entry"
-          aria-label="Delete entry"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete(page.id);
-          }}
-        >
-          ×
-        </button>
-      )}
+      {renderEditBadge()}
+      {renderDeleteButton()}
     </div>
   );
 });

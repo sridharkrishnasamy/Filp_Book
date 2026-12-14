@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.db import close_db, connect_db, get_db
-from app.routers import books, pages, shared, templates
+from app.routers import books, pages, shared, stt, templates
 from app.schemas import StorageStatsOut
 
 
@@ -41,6 +41,7 @@ app.include_router(books.router)
 app.include_router(pages.router)
 app.include_router(templates.router)
 app.include_router(shared.router)
+app.include_router(stt.router)
 
 settings.uploads_dir.mkdir(parents=True, exist_ok=True)
 settings.templates_dir.mkdir(parents=True, exist_ok=True)

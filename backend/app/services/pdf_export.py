@@ -291,15 +291,23 @@ def _render_diary_pages(book: dict[str, Any], page: dict[str, Any]) -> list[Imag
                 draw.text((body_x, y), line, fill=ink, font=body_font)
                 y += 26
 
-            # Attached photo on first chunk
-            if idx == 0 and page.get("photo_url"):
-                fname = page["photo_url"].removeprefix("/uploads/").strip("/")
-                p_path = (settings.uploads_dir / fname).resolve()
-                if p_path.parent == settings.uploads_dir.resolve() and p_path.is_file():
-                    with Image.open(p_path) as att:
-                        att_rgb = att.convert("RGB")
-                        att_rgb.thumbnail((150, 150), Image.Resampling.LANCZOS)
-                        im.paste(att_rgb, (PAGE_W - att_rgb.width - 52, int(PAGE_H * 0.64)))
+            # Attached photos on first chunk (up to 3)
+            if idx == 0:
+                p_urls = [u for u in (page.get("photo_urls") or []) if isinstance(u, str) and u]
+                if not p_urls and page.get("photo_url"):
+                    p_urls = [page["photo_url"]]
+                for p_idx, p_url in enumerate(p_urls[:3]):
+                    if not p_url.startswith("/uploads/"):
+                        continue
+                    fname = p_url.removeprefix("/uploads/").strip("/")
+                    p_path = (settings.uploads_dir / fname).resolve()
+                    if p_path.parent == settings.uploads_dir.resolve() and p_path.is_file():
+                        with Image.open(p_path) as att:
+                            att_rgb = att.convert("RGB")
+                            thumb_sz = (128, 128) if len(p_urls) > 1 else (150, 150)
+                            att_rgb.thumbnail(thumb_sz, Image.Resampling.LANCZOS)
+                            px = PAGE_W - 52 - att_rgb.width - p_idx * (thumb_sz[0] + 10)
+                            im.paste(att_rgb, (max(48, px), int(PAGE_H * 0.66)))
 
             # Grateful text
             grat = page.get("grateful") if page.get("grateful") is not None else (book.get("grateful") or "")
@@ -324,6 +332,22 @@ def _render_diary_pages(book: dict[str, Any], page: dict[str, Any]) -> list[Imag
             for line in chunk_lines:
                 draw.text((48, y), line, fill=fg, font=body_font)
                 y += 30
+
+            if idx == 0:
+                p_urls = [u for u in (page.get("photo_urls") or []) if isinstance(u, str) and u]
+                if not p_urls and page.get("photo_url"):
+                    p_urls = [page["photo_url"]]
+                for p_idx, p_url in enumerate(p_urls[:3]):
+                    if not p_url.startswith("/uploads/"):
+                        continue
+                    fname = p_url.removeprefix("/uploads/").strip("/")
+                    p_path = (settings.uploads_dir / fname).resolve()
+                    if p_path.parent == settings.uploads_dir.resolve() and p_path.is_file():
+                        with Image.open(p_path) as att:
+                            att_rgb = att.convert("RGB")
+                            att_rgb.thumbnail((128, 128), Image.Resampling.LANCZOS)
+                            px = 48 + p_idx * 140
+                            im.paste(att_rgb, (px, PAGE_H - 245))
 
             grat = page.get("grateful") if page.get("grateful") is not None else (book.get("grateful") or "")
             if grat:

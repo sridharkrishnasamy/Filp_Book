@@ -4,11 +4,12 @@
  * Updated: 2026-12-11
  */
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import HTMLFlipBook from "react-pageflip";
 import CoverPage from "./CoverPage";
-import DiaryPage from "./DiaryPage";
+import DiaryPage, { ActivePageContext } from "./DiaryPage";
 import ImagePage from "./ImagePage";
+import PhotoLightboxModal from "./PhotoLightboxModal";
 import TextPage from "./TextPage";
 import { paginateText } from "../utils/paginate";
 import { BODY_SCALE_MAP } from "../utils/theme";
@@ -60,14 +61,17 @@ export default function Flipbook({
   pages,
   templateDef = null,
   targetFlipRequest,
+  activePageId = null,
   readOnly = false,
   onDeletePage,
+  onSelectPage,
   onFlipIndexChange,
   onLayoutChange,
 }) {
   const stageRef = useRef(null);
   const flipRef = useRef(null);
   const measureBodyRef = useRef(null);
+  const lastTargetNonceRef = useRef(null);
 
   const [currentPage, setCurrentPage] = useState(0);
   const [jumpValue, setJumpValue] = useState("1");
@@ -77,6 +81,7 @@ export default function Flipbook({
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const [lightbox, setLightbox] = useState({ images: [], index: 0 });
   const dragStartRef = useRef(null);
   const [userSinglePage, setUserSinglePage] = useState(null); // null => auto by width
   const [stageSize, setStageSize] = useState({ width: 760, height: 540 });
@@ -140,10 +145,22 @@ export default function Flipbook({
 
   const innerCount = renderedInner.length;
   const totalPages = innerCount + 2;
+  const totalPagesRef = useRef(totalPages);
+  totalPagesRef.current = totalPages;
 
   useEffect(() => {
     onLayoutChange?.(renderedInner, blankAdded);
   }, [renderedInner, blankAdded, onLayoutChange]);
+
+  useEffect(() => {
+    setCurrentPage((prev) => {
+      const clamped = Math.max(0, Math.min(totalPages - 1, prev));
+      if (clamped !== prev) {
+        setJumpValue(String(clamped + 1));
+      }
+      return clamped;
+    });
+  }, [totalPages]);
 
   const isNarrow = stageSize.width < 660;
   const singlePageMode = userSinglePage !== null ? userSinglePage : isNarrow;
@@ -161,11 +178,19 @@ export default function Flipbook({
     pageHeight = Math.round(pageWidth / 0.75);
   }
 
-  // Jump cleanly via turnToPage when user clicks an entry or submits jump form
+  // Jump cleanly via turnToPage only when a new targetFlipRequest nonce arrives
   useEffect(() => {
     if (!targetFlipRequest) return;
+    if (
+      targetFlipRequest.nonce !== undefined &&
+      targetFlipRequest.nonce === lastTargetNonceRef.current
+    ) {
+      return;
+    }
     const idx = targetFlipRequest.index;
-    if (typeof idx !== "number" || idx < 0 || idx >= totalPages) return;
+    const maxPages = totalPagesRef.current;
+    if (typeof idx !== "number" || idx < 0 || idx >= maxPages) return;
+    lastTargetNonceRef.current = targetFlipRequest.nonce ?? null;
 
     const timer = setTimeout(() => {
       const api = flipRef.current?.pageFlip?.();
@@ -179,7 +204,7 @@ export default function Flipbook({
       setJumpValue(String(idx + 1));
     }, 30);
     return () => clearTimeout(timer);
-  }, [targetFlipRequest, totalPages]);
+  }, [targetFlipRequest]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -236,12 +261,23 @@ export default function Flipbook({
         api.flip(idx);
       }
       setCurrentPage(idx);
+      onFlipIndexChange?.(idx, renderedInner);
     }
   };
 
+  // Preserve current page (or incoming target page) across HTMLFlipBook remounts
+  const hasNewTarget =
+    targetFlipRequest &&
+    typeof targetFlipRequest.index === "number" &&
+    targetFlipRequest.nonce !== lastTargetNonceRef.current;
+  const activeStartPage = Math.max(
+    0,
+    Math.min(totalPages - 1, hasNewTarget ? targetFlipRequest.index : currentPage)
+  );
+
   // Center front/back cover in 2-page mode cleanly alongside zoom scale
-  const isClosedFront = currentPage === 0;
-  const isClosedBack = currentPage >= totalPages - 1;
+  const isClosedFront = activeStartPage === 0;
+  const isClosedBack = activeStartPage >= totalPages - 1;
   let shiftPct = "0%";
   if (!singlePageMode) {
     if (isClosedFront) shiftPct = "-25%";
@@ -262,21 +298,27 @@ export default function Flipbook({
   }
 
   const bookRenderKey = `${book.id}-${template}-${fontName}-${fontSize}-${backText}-${coverFontSize}-${singlePageMode}-${pageWidth}x${pageHeight}-${innerCount}-${pages
-    .map((p) => `${p.id}:${p.date}:${p.day}:${p.text?.length}:${p.mood}:${p.weather}:${p.photo_url}`)
+    .map((p) => `${p.id}:${p.date}:${p.day}:${p.text?.length}:${p.mood}:${p.weather}:${p.photo_url}:${(p.photo_urls || []).join(",")}`)
     .join("|")}`;
 
   const canGrab = moveMode || spaceHeld;
   const hasViewTransform = zoom !== 100 || pan.x !== 0 || pan.y !== 0;
 
   const stopIfPanning = (e) => {
+    if (e.target?.closest?.("button, a, input, [data-no-flip]")) {
+      e.stopPropagation();
+      return;
+    }
     if (!canGrab && e.button !== 1) return;
-    if (e.target?.closest?.("button, a, input")) return;
     e.stopPropagation();
   };
 
   const handleBookPointerDownCapture = (e) => {
+    if (e.target?.closest?.("button, a, input, [data-no-flip]")) {
+      e.stopPropagation();
+      return;
+    }
     if (!canGrab && e.button !== 1) return;
-    if (e.target?.closest?.("button, a, input")) return;
     e.stopPropagation();
     e.preventDefault();
     dragStartRef.current = {
@@ -320,6 +362,141 @@ export default function Flipbook({
     setZoom(100);
     setPan({ x: 0, y: 0 });
   };
+
+  const handlePhotoClick = useCallback((imgs, index) => {
+    setLightbox({ images: imgs, index });
+  }, []);
+
+  const onDeleteRef = useRef(onDeletePage);
+  onDeleteRef.current = onDeletePage;
+  const onSelectRef = useRef(onSelectPage);
+  onSelectRef.current = onSelectPage;
+  const onPhotoRef = useRef(handlePhotoClick);
+  onPhotoRef.current = handlePhotoClick;
+  const onFlipRef = useRef(onFlipIndexChange);
+  onFlipRef.current = onFlipIndexChange;
+  const renderedInnerRef = useRef(renderedInner);
+  renderedInnerRef.current = renderedInner;
+
+  const stableDeletePage = useCallback((pid) => onDeleteRef.current?.(pid), []);
+  const stableSelectPage = useCallback((page) => onSelectRef.current?.(page), []);
+  const stablePhotoClick = useCallback((imgs, idx) => onPhotoRef.current?.(imgs, idx), []);
+  const handleFlipEvent = useCallback((e) => {
+    const idx = typeof e?.data === "number" ? e.data : 0;
+    setCurrentPage(idx);
+    setJumpValue(String(idx + 1));
+    onFlipRef.current?.(idx, renderedInnerRef.current);
+  }, []);
+
+  const flipChildren = useMemo(
+    () => [
+      <CoverPage
+        key="cover-front"
+        title={book.title}
+        author={book.author}
+        template={template}
+        templateDef={templateDef}
+        coverFontSize={coverFontSize}
+      />,
+      ...renderedInner.map((item, idx) => {
+        const pageNumber = idx + 2;
+        if (item.kind === "image") {
+          return (
+            <ImagePage
+              key={item.key}
+              page={item.page}
+              pageNumber={pageNumber}
+              readOnly={readOnly}
+              onDelete={stableDeletePage}
+            />
+          );
+        }
+        if (item.kind === "text") {
+          return (
+            <TextPage
+              key={item.key}
+              page={item.page}
+              template={template}
+              pageNumber={pageNumber}
+              readOnly={readOnly}
+              onDelete={stableDeletePage}
+            />
+          );
+        }
+        if (item.kind === "blank") {
+          return (
+            <DiaryPage
+              key={item.key}
+              template={template}
+              templateDef={templateDef}
+              pageNumber={pageNumber}
+              isBlank={true}
+            />
+          );
+        }
+        return (
+          <DiaryPage
+            key={item.key}
+            page={item.page}
+            text={item.text}
+            bookGrateful={book.grateful}
+            template={template}
+            templateDef={templateDef}
+            fontName={fontName}
+            fontSize={fontSize}
+            pageNumber={pageNumber}
+            isContinuation={item.isContinuation}
+            readOnly={readOnly}
+            onDelete={stableDeletePage}
+            onSelect={stableSelectPage}
+            onPhotoClick={stablePhotoClick}
+          />
+        );
+      }),
+      <CoverPage
+        key="cover-back"
+        title={book.title}
+        template={template}
+        templateDef={templateDef}
+        isBack={true}
+        backText={backText}
+        coverFontSize={coverFontSize}
+        pageNumber={totalPages}
+      />,
+    ],
+    [
+      book.title,
+      book.author,
+      book.grateful,
+      template,
+      templateDef,
+      coverFontSize,
+      renderedInner,
+      readOnly,
+      fontName,
+      fontSize,
+      backText,
+      totalPages,
+      stableDeletePage,
+      stableSelectPage,
+      stablePhotoClick,
+    ]
+  );
+
+  // Ensure a freshly mounted HTMLFlipBook lands on activeStartPage even if page-flip resets during init
+  const startPageRef = useRef(activeStartPage);
+  startPageRef.current = activeStartPage;
+  useEffect(() => {
+    if (startPageRef.current <= 0) return undefined;
+    const timer = setTimeout(() => {
+      const api = flipRef.current?.pageFlip?.();
+      if (!api || typeof api.getCurrentPageIndex !== "function") return;
+      if (api.getCurrentPageIndex() === 0 && startPageRef.current > 0) {
+        api.turnToPage?.(startPageRef.current);
+      }
+    }, 35);
+    return () => clearTimeout(timer);
+  }, [bookRenderKey]);
 
   return (
     <div ref={stageRef} className="w-full h-full flex flex-col items-center justify-between pt-1 sm:pt-2 gap-2 min-h-[360px]">
@@ -366,6 +543,7 @@ export default function Flipbook({
           <div className={decorClass} style={decorStyle} aria-hidden="true">
             {(isClosedFront || singlePageMode) && <div className="fb-3d-ribbon" />}
           </div>
+          <ActivePageContext.Provider value={activePageId}>
           <HTMLFlipBook
             key={bookRenderKey}
             ref={flipRef}
@@ -376,90 +554,17 @@ export default function Flipbook({
             maxWidth={pageWidth}
             minHeight={pageHeight}
             maxHeight={pageHeight}
+            startPage={activeStartPage}
             autoSize={false}
             showCover={true}
             usePortrait={singlePageMode}
             maxShadowOpacity={0.5}
             mobileScrollSupport={false}
-            onFlip={(e) => {
-              const idx = typeof e?.data === "number" ? e.data : 0;
-              setCurrentPage(idx);
-              setJumpValue(String(idx + 1));
-              onFlipIndexChange?.(idx, renderedInner);
-            }}
+            onFlip={handleFlipEvent}
           >
-            <CoverPage
-              key="cover-front"
-              title={book.title}
-              author={book.author}
-              template={template}
-              templateDef={templateDef}
-              coverFontSize={coverFontSize}
-            />
-            {renderedInner.map((item, idx) => {
-              const pageNumber = idx + 2;
-              if (item.kind === "image") {
-                return (
-                  <ImagePage
-                    key={item.key}
-                    page={item.page}
-                    pageNumber={pageNumber}
-                    readOnly={readOnly}
-                    onDelete={onDeletePage}
-                  />
-                );
-              }
-              if (item.kind === "text") {
-                return (
-                  <TextPage
-                    key={item.key}
-                    page={item.page}
-                    template={template}
-                    pageNumber={pageNumber}
-                    readOnly={readOnly}
-                    onDelete={onDeletePage}
-                  />
-                );
-              }
-              if (item.kind === "blank") {
-                return (
-                  <DiaryPage
-                    key={item.key}
-                    template={template}
-                    templateDef={templateDef}
-                    pageNumber={pageNumber}
-                    isBlank={true}
-                  />
-                );
-              }
-              return (
-                <DiaryPage
-                  key={item.key}
-                  page={item.page}
-                  text={item.text}
-                  bookGrateful={book.grateful}
-                  template={template}
-                  templateDef={templateDef}
-                  fontName={fontName}
-                  fontSize={fontSize}
-                  pageNumber={pageNumber}
-                  isContinuation={item.isContinuation}
-                  readOnly={readOnly}
-                  onDelete={onDeletePage}
-                />
-              );
-            })}
-            <CoverPage
-              key="cover-back"
-              title={book.title}
-              template={template}
-              templateDef={templateDef}
-              isBack={true}
-              backText={backText}
-              coverFontSize={coverFontSize}
-              pageNumber={totalPages}
-            />
+            {flipChildren}
           </HTMLFlipBook>
+          </ActivePageContext.Provider>
         </div>
       </div>
 
@@ -481,7 +586,7 @@ export default function Flipbook({
             className="font-label text-label-sm sm:text-label-lg text-light-on-surface px-1.5 tabular-nums"
             data-testid="page-indicator"
           >
-            page {Math.min(currentPage + 1, totalPages)} of {totalPages}
+            page {Math.min(activeStartPage + 1, totalPages)} of {totalPages}
           </span>
 
           <button
@@ -582,6 +687,13 @@ export default function Flipbook({
         {totalPages} pages total ({innerCount} inner + cover + back
         {blankAdded ? " • 1 blank added" : ""})
       </div>
+
+      <PhotoLightboxModal
+        images={lightbox.images}
+        activeIndex={lightbox.index}
+        onIndexChange={(idx) => setLightbox((prev) => ({ ...prev, index: idx }))}
+        onClose={() => setLightbox({ images: [], index: 0 })}
+      />
     </div>
   );
 }
