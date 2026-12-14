@@ -166,7 +166,7 @@ export default function Flipbook({
   const singlePageMode = userSinglePage !== null ? userSinglePage : isNarrow;
 
   // Compute exact 3:4 page size fitting within the stage height & width
-  const controlsReserve = 96;
+  const controlsReserve = 82;
   const availH = Math.max(240, stageSize.height - controlsReserve);
   const availW = Math.max(240, stageSize.width - 20);
 
@@ -499,7 +499,7 @@ export default function Flipbook({
   }, [bookRenderKey]);
 
   return (
-    <div ref={stageRef} className="w-full h-full flex flex-col items-center justify-between pt-1 sm:pt-2 gap-2 min-h-[360px]">
+    <div ref={stageRef} className="w-full h-full flex flex-col items-center justify-between pt-0.5 gap-1.5 min-h-[360px]">
       <div
         id="measure"
         className="fb-page handmade measure-box"
@@ -525,10 +525,9 @@ export default function Flipbook({
         onDoubleClick={() => {
           if (canGrab) setPan({ x: 0, y: 0 });
         }}
-        className={`w-full flex-1 min-h-0 overflow-hidden relative flex justify-center items-center py-2 select-none ${
+        className={`w-full flex-1 min-h-0 overflow-hidden relative flex justify-center items-center py-1 select-none ${
           isDragging ? "cursor-grabbing" : canGrab ? "cursor-grab" : ""
         }`}
-        style={{ minHeight: `${Math.min(pageHeight + 24, availH)}px` }}
       >
         <div
           className={`fb-3d-shell origin-center ${

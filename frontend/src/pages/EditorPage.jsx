@@ -1107,7 +1107,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
         )}
 
         {/* Center Stage: Flipbook Hero (shifted higher up) */}
-        <section className="relative bg-light-surface-dim px-3 sm:px-4 pt-2 pb-4 flex flex-col items-center justify-start gap-2 min-w-0 min-h-0 overflow-hidden">
+        <section className="relative bg-light-surface-dim px-3 sm:px-4 pt-1 pb-2 flex flex-col items-center justify-start gap-1.5 min-w-0 min-h-0 overflow-hidden">
           {(!showEntries || !showEditor) && (
             <div className="no-print hidden lg:flex w-full items-center justify-between pointer-events-none z-20 shrink-0">
               {!showEntries ? (
@@ -1141,7 +1141,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
             </div>
           )}
 
-          <div className="flex-1 w-full min-h-0 flex items-start justify-center">
+          <div className="flex-1 w-full min-h-0 flex items-stretch justify-center">
             <Flipbook
               book={liveBook}
               pages={pages}

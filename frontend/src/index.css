@@ -31,16 +31,6 @@
   line-height: 28px;
 }
 
-.measure-box {
-  position: absolute;
-  left: -9999px;
-  top: 0;
-  width: 360px;
-  height: 480px;
-  visibility: hidden;
-  pointer-events: none;
-}
-
 /* ---- Flipbook base page ---- */
 .fb-page {
   width: 100%;
@@ -52,6 +42,16 @@
   background-size: 100% 100%;
   background-position: center;
   border: 1px solid #dfd3bc;
+}
+
+.fb-page.measure-box {
+  position: fixed;
+  left: -9999px;
+  top: -9999px;
+  width: 360px;
+  height: 480px;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .fb-page .del-btn {
@@ -220,14 +220,17 @@
 }
 
 .handmade .by {
-  left: 26.5%;
-  width: 47%;
-  bottom: 19.2%;
+  left: 24%;
+  width: 52%;
+  bottom: 18.8%;
   text-align: center;
   font-family: "Satisfy", cursive;
-  font-weight: 400;
-  font-size: 3.6cqh;
-  line-height: 4cqh;
+  font-weight: 600;
+  color: #3a2719;
+  -webkit-text-stroke: 0.25px rgba(58, 39, 25, 0.45);
+  text-shadow: 0 0 0.4px rgba(58, 39, 25, 0.35);
+  font-size: 4.1cqh;
+  line-height: 4.4cqh;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

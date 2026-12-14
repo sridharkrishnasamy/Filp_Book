@@ -15,10 +15,10 @@ import {
 function computeCoverFontSize(text, coverSize = "large") {
   const scale = COVER_SCALE_MAP[coverSize] || 1.08;
   const len = (text || "").trim().length;
-  let base = 1.95;
-  if (len <= 18) base = 3.5;
-  else if (len <= 28) base = 2.8;
-  else if (len <= 36) base = 2.3;
+  let base = 2.3;
+  if (len <= 18) base = 4.1;
+  else if (len <= 28) base = 3.2;
+  else if (len <= 36) base = 2.7;
   return `${(base * scale).toFixed(2)}cqh`;
 }
 
@@ -270,8 +270,8 @@ const CoverPage = React.forwardRef(function CoverPage(
           }`}
         />
         <p
-          className={`font-handwriting ${
-            isNight ? "text-dark-on-surface-variant" : "text-light-on-surface-variant"
+          className={`font-handwriting font-semibold ${
+            isNight ? "text-dark-on-surface" : "text-light-primary"
           }`}
           style={{ fontSize: computeCoverFontSize(author, effectiveCoverSize) }}
           data-testid="cover-author"
