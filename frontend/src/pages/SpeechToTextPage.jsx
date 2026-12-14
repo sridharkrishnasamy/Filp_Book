@@ -126,6 +126,7 @@ export default function SpeechToTextPage({ sharedMode = false } = {}) {
           language: langRef.current,
           autoPunctuate: punctRef.current,
           context: transcriptRef.current,
+          sharedToken: sharedMode && token ? token : "",
         });
         const piece = (res?.text || "").trim();
         if (piece && mountedRef.current) {

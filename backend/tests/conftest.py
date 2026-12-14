@@ -10,6 +10,7 @@ from bson import ObjectId
 from fastapi.testclient import TestClient
 import pytest
 
+from app.auth import create_access_token
 from app.config import settings
 from app.db import get_db
 from app.main import app
@@ -42,9 +43,17 @@ class FakeDeleteResult:
 
 def _matches(doc: dict[str, Any], filt: dict[str, Any]) -> bool:
     for k, v in filt.items():
-        if isinstance(v, dict) and "$ne" in v:
-            if doc.get(k) == v["$ne"]:
+        if k == "$or":
+            if not any(_matches(doc, sub) for sub in v):
                 return False
+            continue
+        if isinstance(v, dict):
+            if "$ne" in v and doc.get(k) == v["$ne"]:
+                return False
+            if "$exists" in v:
+                exists = k in doc
+                if exists != bool(v["$exists"]):
+                    return False
         elif doc.get(k) != v:
             return False
     return True
@@ -115,13 +124,18 @@ def fake_db() -> FakeDatabase:
 
 
 @pytest.fixture()
-def client(fake_db: FakeDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def anon_client(fake_db: FakeDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     uploads = tmp_path / "uploads"
     templates = tmp_path / "templates"
     uploads.mkdir(parents=True, exist_ok=True)
     templates.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(settings, "uploads_dir", uploads)
     monkeypatch.setattr(settings, "templates_dir", templates)
+    monkeypatch.setenv("AUTH_SECRET", "test-auth-secret")
+    monkeypatch.setenv("AUTH_SRIII_USERNAME", "sriii")
+    monkeypatch.setenv("AUTH_SRIII_PASSWORD", "sriii-test-password")
+    monkeypatch.setenv("AUTH_PRIVATE_USERNAME", "private")
+    monkeypatch.setenv("AUTH_PRIVATE_PASSWORD", "private-test-password")
 
     async def _override_db():
         return fake_db
@@ -130,3 +144,10 @@ def client(fake_db: FakeDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def client(anon_client: TestClient):
+    token, _ = create_access_token({"id": "sriii", "name": "Sriii"})
+    anon_client.headers["Authorization"] = f"Bearer {token}"
+    return anon_client

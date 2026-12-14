@@ -146,6 +146,7 @@ class BookUpdate(BaseModel):
 
 class BookOut(BaseModel):
     id: str
+    owner: str = "sriii"
     title: str
     author: str = ""
     grateful: str = ""
@@ -308,3 +309,23 @@ class ShareRequest(BaseModel):
 class ShareResponse(BaseModel):
     share_token: str
     can_edit: bool = False
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class AuthUserOut(BaseModel):
+    id: str
+    name: str
+
+
+class AuthLoginResponse(BaseModel):
+    token: str
+    user: AuthUserOut
+    expires_at: int
+
+
+class AuthMeResponse(BaseModel):
+    user: AuthUserOut

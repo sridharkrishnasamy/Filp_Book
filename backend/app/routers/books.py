@@ -16,6 +16,7 @@ import zipfile
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 
+from app.auth import book_belongs_to_user, owner_filter, require_user
 from app.config import settings
 from app.db import get_db, parse_object_id, serialize_doc
 from app.schemas import (
@@ -34,16 +35,27 @@ from app.services.diary_parser import DAY_NAMES, extract_text_from_file, parse_d
 from app.services.pdf_export import build_book_pdf_bytes
 from app.services.uploads import chunk_text, delete_upload_file, process_uploaded_files
 
-router = APIRouter(prefix="/api/books", tags=["books"])
+router = APIRouter(
+    prefix="/api/books",
+    tags=["books"],
+    dependencies=[Depends(require_user)],
+)
 
 
-async def _require_book(db: Any, bid: str) -> dict[str, Any]:
+async def _require_book(
+    db: Any, bid: str, current_user: dict[str, str]
+) -> dict[str, Any]:
     oid = parse_object_id(bid)
     if oid is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid book id")
     book = await db.books.find_one({"_id": oid})
     if not book:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Book not found")
+    if not book_belongs_to_user(book, current_user["id"]):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have access to this book",
+        )
     return book
 
 
@@ -68,6 +80,7 @@ def _parse_entry_date(raw_date: str | None) -> dt.date:
 def _clean_book_out(book: dict[str, Any], page_count: int) -> dict[str, Any]:
     out = serialize_doc(book)
     out.pop("imported_hashes", None)
+    out["owner"] = out.get("owner") or "sriii"
     out.setdefault("share_can_edit", False)
     out.setdefault("font_size", "normal")
     cover_sz = out.get("cover_font_size") or out.get("back_font_size") or "large"
@@ -166,9 +179,15 @@ async def build_book_pdf_response(db: Any, book: dict[str, Any]) -> StreamingRes
 
 @router.get("", response_model=list[BookOut])
 async def list_books(
-    q: str = Query(default=""), db: Any = Depends(get_db)
+    q: str = Query(default=""),
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    books = await db.books.find().sort("_id", -1).to_list(length=500)
+    books = (
+        await db.books.find(owner_filter(current_user["id"]))
+        .sort("_id", -1)
+        .to_list(length=500)
+    )
     books.sort(key=lambda b: b.get("updated") or b.get("created") or "", reverse=True)
     query = q.strip().lower()
     out: list[dict[str, Any]] = []
@@ -186,10 +205,15 @@ async def list_books(
 
 
 @router.post("", response_model=BookOut, status_code=status.HTTP_201_CREATED)
-async def create_book(payload: BookCreate, db: Any = Depends(get_db)) -> dict[str, Any]:
+async def create_book(
+    payload: BookCreate,
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
+) -> dict[str, Any]:
     now = _now_iso()
     cover_sz = payload.back_font_size or payload.cover_font_size or "large"
     doc: dict[str, Any] = {
+        "owner": current_user["id"],
         "title": payload.title,
         "author": payload.author.strip(),
         "grateful": payload.grateful.strip(),
@@ -211,8 +235,12 @@ async def create_book(payload: BookCreate, db: Any = Depends(get_db)) -> dict[st
 
 
 @router.get("/{bid}", response_model=BookDetailOut)
-async def get_book(bid: str, db: Any = Depends(get_db)) -> dict[str, Any]:
-    book = await _require_book(db, bid)
+async def get_book(
+    bid: str,
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
+) -> dict[str, Any]:
+    book = await _require_book(db, bid, current_user)
     pages = (
         await db.pages.find({"book_id": book["_id"], "deleted": {"$ne": True}})
         .sort("_id", 1)
@@ -226,15 +254,22 @@ async def get_book(bid: str, db: Any = Depends(get_db)) -> dict[str, Any]:
 
 @router.patch("/{bid}")
 async def update_book(
-    bid: str, payload: BookUpdate, db: Any = Depends(get_db)
+    bid: str,
+    payload: BookUpdate,
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
 ) -> dict[str, Any]:
-    book = await _require_book(db, bid)
+    book = await _require_book(db, bid, current_user)
     return await apply_book_update(db, book, payload)
 
 
 @router.delete("/{bid}")
-async def delete_book(bid: str, db: Any = Depends(get_db)) -> dict[str, Any]:
-    book = await _require_book(db, bid)
+async def delete_book(
+    bid: str,
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
+) -> dict[str, Any]:
+    book = await _require_book(db, bid, current_user)
     all_pages = await db.pages.find({"book_id": book["_id"]}).to_list(length=2000)
     for page in all_pages:
         delete_upload_file(page.get("url"), settings.uploads_dir)
@@ -254,9 +289,10 @@ async def import_diary(
     preview: bool = Query(default=False),
     force: bool = Query(default=False),
     mode: str = Query(default="auto"),
+    current_user: dict[str, str] = Depends(require_user),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
-    book = await _require_book(db, bid)
+    book = await _require_book(db, bid, current_user)
     raw_bytes = await file.read()
     if not raw_bytes:
         raise HTTPException(
@@ -344,9 +380,12 @@ async def import_diary(
 
 @router.post("/{bid}/diary", status_code=status.HTTP_201_CREATED)
 async def add_diary_entry(
-    bid: str, payload: DiaryEntryCreate, db: Any = Depends(get_db)
+    bid: str,
+    payload: DiaryEntryCreate,
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
 ) -> dict[str, Any]:
-    book = await _require_book(db, bid)
+    book = await _require_book(db, bid, current_user)
     return await create_diary_page(db, book, payload)
 
 
@@ -354,9 +393,10 @@ async def add_diary_entry(
 async def upload_files(
     bid: str,
     files: list[UploadFile] = File(...),
+    current_user: dict[str, str] = Depends(require_user),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
-    book = await _require_book(db, bid)
+    book = await _require_book(db, bid, current_user)
     if not files:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="No files provided"
@@ -375,9 +415,10 @@ async def upload_files(
 async def create_share_link(
     bid: str,
     payload: ShareRequest | None = Body(default=None),
+    current_user: dict[str, str] = Depends(require_user),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
-    book = await _require_book(db, bid)
+    book = await _require_book(db, bid, current_user)
     token = book.get("share_token") or secrets.token_urlsafe(12)
     can_edit = (
         payload.can_edit
@@ -392,8 +433,12 @@ async def create_share_link(
 
 
 @router.delete("/{bid}/share")
-async def revoke_share_link(bid: str, db: Any = Depends(get_db)) -> dict[str, bool]:
-    book = await _require_book(db, bid)
+async def revoke_share_link(
+    bid: str,
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
+) -> dict[str, bool]:
+    book = await _require_book(db, bid, current_user)
     await db.books.update_one(
         {"_id": book["_id"]},
         {"$set": {"share_token": None, "share_can_edit": False, "updated": _now_iso()}},
@@ -402,12 +447,20 @@ async def revoke_share_link(bid: str, db: Any = Depends(get_db)) -> dict[str, bo
 
 
 @router.get("/{bid}/export")
-async def export_book_backup(bid: str, db: Any = Depends(get_db)) -> StreamingResponse:
-    book = await _require_book(db, bid)
+async def export_book_backup(
+    bid: str,
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
+) -> StreamingResponse:
+    book = await _require_book(db, bid, current_user)
     return await build_book_backup_response(db, book)
 
 
 @router.get("/{bid}/export-pdf")
-async def export_book_pdf(bid: str, db: Any = Depends(get_db)) -> StreamingResponse:
-    book = await _require_book(db, bid)
+async def export_book_pdf(
+    bid: str,
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
+) -> StreamingResponse:
+    book = await _require_book(db, bid, current_user)
     return await build_book_pdf_response(db, book)

@@ -54,6 +54,24 @@ class Settings:
     max_upload_file_bytes: int = 20 * 1024 * 1024  # 20 MB per file
     max_image_dim: int = 1600
     max_pdf_pages: int = 60
+    auth_secret: str = field(
+        default_factory=lambda: os.getenv("AUTH_SECRET", "dev-flipbook-change-secret")
+    )
+    auth_token_ttl_days: int = field(
+        default_factory=lambda: int(os.getenv("AUTH_TOKEN_TTL_DAYS", "30"))
+    )
+    auth_sriii_username: str = field(
+        default_factory=lambda: os.getenv("AUTH_SRIII_USERNAME", "")
+    )
+    auth_sriii_password: str = field(
+        default_factory=lambda: os.getenv("AUTH_SRIII_PASSWORD", "")
+    )
+    auth_private_username: str = field(
+        default_factory=lambda: os.getenv("AUTH_PRIVATE_USERNAME", "")
+    )
+    auth_private_password: str = field(
+        default_factory=lambda: os.getenv("AUTH_PRIVATE_PASSWORD", "")
+    )
 
 
 settings = Settings()

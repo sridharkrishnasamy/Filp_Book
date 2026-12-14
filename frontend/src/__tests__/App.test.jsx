@@ -33,6 +33,13 @@ vi.mock("react-pageflip", () => {
 });
 
 vi.mock("../api/client", () => ({
+  getStoredToken: vi.fn(),
+  getStoredUser: vi.fn(),
+  setStoredAuth: vi.fn(),
+  clearStoredAuth: vi.fn(),
+  loginAccount: vi.fn(),
+  getCurrentUser: vi.fn(),
+  logoutAccount: vi.fn(),
   listTemplates: vi.fn(),
   getTemplatesCatalog: vi.fn(),
   decodeTemplatePreview: vi.fn(),
@@ -97,6 +104,10 @@ function renderRoute(initialEntry) {
 describe("Flipbook Diary Mockup UI", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    api.getStoredToken.mockReturnValue("mock-token");
+    api.getStoredUser.mockReturnValue({ id: "sriii", name: "Sriii" });
+    api.getCurrentUser.mockResolvedValue({ user: { id: "sriii", name: "Sriii" } });
+    api.logoutAccount.mockResolvedValue();
     api.listTemplates.mockResolvedValue([
       "theme:cream",
       "theme:handmade",
@@ -672,5 +683,60 @@ describe("Flipbook Diary Mockup UI", () => {
       expect(screen.getByTestId("page-indicator")).toHaveTextContent("page 5 of 6");
     });
     expect(screen.getByTestId("flipbook-mock")).toHaveAttribute("data-start-page", "4");
+  });
+
+  it("redirects unauthenticated users to login, hides private books on landing, and signs in", async () => {
+    const user = userEvent.setup();
+    api.getStoredToken.mockReturnValue("");
+    api.getStoredUser.mockReturnValue(null);
+    api.loginAccount.mockResolvedValue({
+      token: "priv-tok",
+      user: { id: "private", name: "Private" },
+      expires_at: 9999999999,
+    });
+
+    // Landing stays public with demo diary (does NOT call listBooks when logged out)
+    const { unmount } = renderRoute("/");
+    expect(screen.getByRole("link", { name: /log in/i })).toBeInTheDocument();
+    expect(screen.getByTestId("cover-title")).toHaveTextContent("My Diary");
+    expect(api.listBooks).not.toHaveBeenCalled();
+    unmount();
+
+    // Protected route /library redirects to /login
+    renderRoute("/library");
+    expect(await screen.findByRole("heading", { name: /sign in to your diary/i })).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText("Enter username"), "private");
+    await user.type(screen.getByPlaceholderText("Enter password"), "secret123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    await waitFor(() => {
+      expect(api.loginAccount).toHaveBeenCalledWith("private", "secret123");
+    });
+    expect((await screen.findAllByText("Our Memories")).length).toBeGreaterThan(0);
+    expect(screen.getByText("Private")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /log out/i }));
+    expect(await screen.findByRole("heading", { name: /sign in to your diary/i })).toBeInTheDocument();
+  });
+
+  it("allows public access to shared links without logging in", async () => {
+    api.getStoredToken.mockReturnValue("");
+    api.getStoredUser.mockReturnValue(null);
+    api.getSharedBook.mockResolvedValue({
+      book: {
+        id: "book-shared",
+        title: "Public Memory",
+        author: "Sriii",
+        template: "theme:cream",
+        font: "Caveat",
+        share_can_edit: false,
+      },
+      pages: [],
+    });
+
+    renderRoute("/view/public-tok");
+    expect(await screen.findByText("Public Memory")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /sign in to your diary/i })).not.toBeInTheDocument();
   });
 });

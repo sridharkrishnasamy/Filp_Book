@@ -12,9 +12,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.auth import owner_filter, require_user
 from app.config import settings
 from app.db import close_db, connect_db, get_db
-from app.routers import books, pages, shared, stt, templates
+from app.routers import auth, books, pages, shared, stt, templates
 from app.schemas import StorageStatsOut
 
 
@@ -37,6 +38,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router)
 app.include_router(books.router)
 app.include_router(pages.router)
 app.include_router(templates.router)
@@ -55,14 +57,33 @@ async def health() -> dict[str, str]:
 
 
 @app.get("/api/storage", response_model=StorageStatsOut)
-async def get_storage_stats(db: Any = Depends(get_db)) -> dict[str, int]:
-    uploads_bytes = sum(
-        p.stat().st_size
-        for p in settings.uploads_dir.rglob("*")
-        if p.is_file() and p.name != ".gitkeep"
-    )
-    books_count = await db.books.count_documents({})
-    pages_count = await db.pages.count_documents({"deleted": {"$ne": True}})
+async def get_storage_stats(
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
+) -> dict[str, int]:
+    user_books = await db.books.find(owner_filter(current_user["id"])).to_list(length=500)
+    books_count = len(user_books)
+    book_ids = [b["_id"] for b in user_books]
+
+    pages_count = 0
+    referenced_files: set[str] = set()
+    for bid in book_ids:
+        book_pages = await db.pages.find(
+            {"book_id": bid, "deleted": {"$ne": True}}
+        ).to_list(length=2000)
+        pages_count += len(book_pages)
+        for p in book_pages:
+            for url in [p.get("url"), p.get("photo_url"), *(p.get("photo_urls") or [])]:
+                if url and url.startswith("/uploads/"):
+                    fname = url.removeprefix("/uploads/").strip("/")
+                    if fname:
+                        referenced_files.add(fname)
+
+    uploads_bytes = 0
+    for fname in referenced_files:
+        fpath = (settings.uploads_dir / fname).resolve()
+        if fpath.parent == settings.uploads_dir.resolve() and fpath.is_file():
+            uploads_bytes += fpath.stat().st_size
 
     db_bytes = 0
     if hasattr(db, "command"):

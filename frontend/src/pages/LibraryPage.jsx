@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { deleteBook, getStorageStats, getTemplatesCatalog, listBooks } from "../api/client";
 import MobileNav from "../components/MobileNav";
+import { useAuth } from "../context/AuthContext";
 import {
   findTemplateDef,
   formatBytes,
@@ -17,6 +18,7 @@ import {
 } from "../utils/theme";
 
 export default function LibraryPage() {
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [books, setBooks] = useState([]);
   const [catalog, setCatalog] = useState([]);
@@ -109,11 +111,28 @@ export default function LibraryPage() {
             </label>
           </div>
 
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-light-surface-container border border-light-outline-variant">
-            <span className="material-symbols-outlined text-title-md text-light-primary" aria-hidden="true">
-              person
-            </span>
-            <span className="font-label text-label-lg text-light-on-surface">Guest Diary</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-light-surface-container border border-light-outline-variant">
+              <span className="material-symbols-outlined text-title-md text-light-primary" aria-hidden="true">
+                person
+              </span>
+              <span className="font-label text-label-lg text-light-on-surface">
+                {user?.name || "Account"}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                await logout();
+                navigate("/login", { replace: true });
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface-variant hover:text-light-primary hover:bg-light-surface-container font-label text-label-sm"
+            >
+              <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                logout
+              </span>
+              <span>Log out</span>
+            </button>
           </div>
         </div>
       </header>

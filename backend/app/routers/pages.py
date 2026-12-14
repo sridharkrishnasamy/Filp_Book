@@ -9,12 +9,17 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 
+from app.auth import book_belongs_to_user, require_user
 from app.config import settings
 from app.db import get_db, parse_object_id, serialize_doc
 from app.schemas import PageUpdate
 from app.services.uploads import IMG_EXT, delete_upload_file, save_image_bytes
 
-router = APIRouter(prefix="/api/pages", tags=["pages"])
+router = APIRouter(
+    prefix="/api/pages",
+    tags=["pages"],
+    dependencies=[Depends(require_user)],
+)
 
 
 def _now_iso() -> str:
@@ -33,13 +38,21 @@ def _parse_page_date(raw_date: str) -> dt.date:
     )
 
 
-async def _require_page(db: Any, pid: str) -> dict[str, Any]:
+async def _require_page(
+    db: Any, pid: str, current_user: dict[str, str]
+) -> dict[str, Any]:
     oid = parse_object_id(pid)
     if oid is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid page id")
     page = await db.pages.find_one({"_id": oid})
     if not page:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Page not found")
+    parent_book = await db.books.find_one({"_id": page["book_id"]})
+    if not parent_book or not book_belongs_to_user(parent_book, current_user["id"]):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have access to this page",
+        )
     return page
 
 
@@ -187,37 +200,53 @@ async def perform_restore_page(db: Any, page: dict[str, Any]) -> dict[str, Any]:
 
 @router.patch("/{pid}")
 async def update_page(
-    pid: str, payload: PageUpdate, db: Any = Depends(get_db)
+    pid: str,
+    payload: PageUpdate,
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
 ) -> dict[str, Any]:
-    page = await _require_page(db, pid)
+    page = await _require_page(db, pid, current_user)
     return await apply_page_update(db, page, payload)
 
 
 @router.post("/{pid}/photo")
 async def attach_page_photo(
-    pid: str, file: UploadFile = File(...), db: Any = Depends(get_db)
+    pid: str,
+    file: UploadFile = File(...),
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
 ) -> dict[str, Any]:
-    page = await _require_page(db, pid)
+    page = await _require_page(db, pid, current_user)
     return await save_page_photo(db, page, file)
 
 
 @router.delete("/{pid}/photo")
 async def remove_page_photo(
-    pid: str, photo_url: str | None = Query(default=None), db: Any = Depends(get_db)
+    pid: str,
+    photo_url: str | None = Query(default=None),
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
 ) -> dict[str, Any]:
-    page = await _require_page(db, pid)
+    page = await _require_page(db, pid, current_user)
     return await delete_page_photo(db, page, photo_url=photo_url)
 
 
 @router.delete("/{pid}")
 async def delete_page(
-    pid: str, soft: bool = Query(default=False), db: Any = Depends(get_db)
+    pid: str,
+    soft: bool = Query(default=False),
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
 ) -> dict[str, Any]:
-    page = await _require_page(db, pid)
+    page = await _require_page(db, pid, current_user)
     return await perform_delete_page(db, page, soft=soft)
 
 
 @router.post("/{pid}/restore")
-async def restore_page(pid: str, db: Any = Depends(get_db)) -> dict[str, Any]:
-    page = await _require_page(db, pid)
+async def restore_page(
+    pid: str,
+    current_user: dict[str, str] = Depends(require_user),
+    db: Any = Depends(get_db),
+) -> dict[str, Any]:
+    page = await _require_page(db, pid, current_user)
     return await perform_restore_page(db, page)

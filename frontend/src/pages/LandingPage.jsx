@@ -8,6 +8,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getBook, getTemplatesCatalog, listBooks } from "../api/client";
 import CoverPage from "../components/CoverPage";
+import { useAuth } from "../context/AuthContext";
 import { DAY_LETTERS, findTemplateDef } from "../utils/theme";
 
 const DEMO_BOOK = {
@@ -50,6 +51,7 @@ const FONT_FAMILIES = {
 };
 
 export default function LandingPage() {
+  const { user, logout } = useAuth();
   const [idx, setIdx] = useState(0);
   const [libraryBook, setLibraryBook] = useState(null);
   const [libraryEntries, setLibraryEntries] = useState([]);
@@ -57,13 +59,32 @@ export default function LandingPage() {
 
   useEffect(() => {
     let cancelled = false;
+    if (!user) {
+      setLibraryBook(null);
+      setLibraryEntries([]);
+      getTemplatesCatalog()
+        .then((tplCatalog) => {
+          if (!cancelled && Array.isArray(tplCatalog) && tplCatalog.length) {
+            setCatalog(tplCatalog);
+          }
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
+
     Promise.all([listBooks().catch(() => []), getTemplatesCatalog().catch(() => [])])
       .then(async ([books, tplCatalog]) => {
         if (cancelled) return;
         if (Array.isArray(tplCatalog) && tplCatalog.length) {
           setCatalog(tplCatalog);
         }
-        if (!Array.isArray(books) || books.length === 0) return;
+        if (!Array.isArray(books) || books.length === 0) {
+          setLibraryBook(null);
+          setLibraryEntries([]);
+          return;
+        }
 
         // Pick the most recently updated book with entries, or fall back to the latest book
         const preferred = books.find((b) => (b.page_count || 0) > 0) || books[0];
@@ -78,7 +99,7 @@ export default function LandingPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [user]);
 
   const isLiveBook = Boolean(libraryBook);
   const displayBook = libraryBook || DEMO_BOOK;
@@ -106,25 +127,52 @@ export default function LandingPage() {
             </span>
           </Link>
 
-          <nav className="flex items-center gap-3 sm:gap-6" aria-label="Primary">
+          <nav className="flex items-center gap-3 sm:gap-5" aria-label="Primary">
             <a
               href="#features"
-              className="font-label text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-150 shrink-0"
+              className="hidden sm:inline font-label text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-150 shrink-0"
             >
               Features
             </a>
             <Link
-              to="/new"
-              className="font-label text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-150 shrink-0"
+              to={user ? "/new" : "/login"}
+              className="hidden sm:inline font-label text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-150 shrink-0"
             >
               Templates
             </Link>
-            <Link
-              to="/library"
-              className="shrink-0 inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-md bg-light-surface-container-low text-light-on-surface border border-light-outline-variant font-label text-label-lg hover:bg-light-surface-container transition-colors duration-150"
-            >
-              My library
-            </Link>
+            {user ? (
+              <>
+                <Link
+                  to="/library"
+                  className="shrink-0 inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-md bg-light-surface-container-low text-light-on-surface border border-light-outline-variant font-label text-label-lg hover:bg-light-surface-container transition-colors duration-150"
+                >
+                  My library
+                </Link>
+                <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container border border-light-outline-variant font-label text-label-sm text-light-on-surface">
+                  <span className="material-symbols-outlined text-title-sm text-light-primary" aria-hidden="true">
+                    person
+                  </span>
+                  <span>{user.name}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="shrink-0 px-3 py-2 rounded-md border border-light-outline-variant text-light-on-surface-variant hover:text-light-primary hover:bg-light-surface-container font-label text-label-sm"
+                >
+                  Log out
+                </button>
+              </>
+            ) : (
+              <Link
+                to="/login"
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg hover:opacity-90 transition-colors duration-150"
+              >
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                  login
+                </span>
+                <span>Log in</span>
+              </Link>
+            )}
           </nav>
         </div>
       </header>

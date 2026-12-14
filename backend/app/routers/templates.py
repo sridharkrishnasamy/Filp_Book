@@ -9,8 +9,9 @@ import re
 from typing import Any
 import uuid
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 
+from app.auth import require_user
 from app.config import settings
 from app.services.template_decoder import (
     decode_template_image,
@@ -77,6 +78,7 @@ async def get_templates_catalog() -> list[dict[str, Any]]:
 async def decode_template_preview(
     file: UploadFile = File(...),
     kind: str = Form(default="both"),
+    _current_user: dict[str, str] = Depends(require_user),
 ) -> dict[str, Any]:
     filename = file.filename or "template.jpg"
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
@@ -109,6 +111,7 @@ async def upload_custom_template(
     kind: str = Form(default="both"),
     fields_json: str = Form(default=""),
     page_file: UploadFile | None = File(default=None),
+    _current_user: dict[str, str] = Depends(require_user),
 ) -> dict[str, Any]:
     clean_name = name.strip()
     if not clean_name:

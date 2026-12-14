@@ -4,20 +4,95 @@
  * Updated: 2026-12-11
  */
 
+const TOKEN_STORAGE_KEY = "flipbook_auth_token";
+const USER_STORAGE_KEY = "flipbook_auth_user";
+
+export function getStoredToken() {
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function getStoredUser() {
+  try {
+    const raw = window.localStorage.getItem(USER_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredAuth(token, user) {
+  try {
+    if (token) window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    if (user) window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
+export function clearStoredAuth() {
+  try {
+    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    window.localStorage.removeItem(USER_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 async function requestJson(url, options = {}) {
-  const res = await fetch(url, options);
+  const token = getStoredToken();
+  const headers = new Headers(options.headers || {});
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  const res = await fetch(url, { ...options, headers });
   const contentType = res.headers.get("content-type") || "";
   const data = contentType.includes("application/json")
     ? await res.json()
     : { detail: await res.text() };
 
   if (!res.ok) {
+    if (res.status === 401 && !url.startsWith("/api/auth/login")) {
+      clearStoredAuth();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("flipbook:unauthorized"));
+      }
+    }
     const err = new Error(data.detail || data.error || `Request failed (${res.status})`);
     err.status = res.status;
     err.data = data;
     throw err;
   }
   return data;
+}
+
+export async function loginAccount(username, password) {
+  const res = await requestJson("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  setStoredAuth(res.token, res.user);
+  return res;
+}
+
+export function getCurrentUser() {
+  return requestJson("/api/auth/me");
+}
+
+export async function logoutAccount() {
+  try {
+    if (getStoredToken()) {
+      await requestJson("/api/auth/logout", { method: "POST" });
+    }
+  } catch {
+    // Best-effort server logout
+  } finally {
+    clearStoredAuth();
+  }
 }
 
 export function listBooks(q = "") {
@@ -243,11 +318,15 @@ export function restoreSharedPage(token, pageId) {
 }
 
 export function getExportBackupUrl(bookId) {
-  return `/api/books/${encodeURIComponent(bookId)}/export`;
+  const token = getStoredToken();
+  const qs = token ? `?auth_token=${encodeURIComponent(token)}` : "";
+  return `/api/books/${encodeURIComponent(bookId)}/export${qs}`;
 }
 
 export function getExportPdfUrl(bookId) {
-  return `/api/books/${encodeURIComponent(bookId)}/export-pdf`;
+  const token = getStoredToken();
+  const qs = token ? `?auth_token=${encodeURIComponent(token)}` : "";
+  return `/api/books/${encodeURIComponent(bookId)}/export-pdf${qs}`;
 }
 
 export function getSharedExportBackupUrl(token) {
@@ -260,13 +339,14 @@ export function getSharedExportPdfUrl(token) {
 
 export function transcribeSpeechChunk(
   audioBlob,
-  { language = "ta-tanglish", autoPunctuate = true, context = "" } = {}
+  { language = "ta-tanglish", autoPunctuate = true, context = "", sharedToken = "" } = {}
 ) {
   const fd = new FormData();
   fd.append("file", audioBlob, "chunk.wav");
   fd.append("language", language);
   fd.append("auto_punctuate", autoPunctuate ? "true" : "false");
   if (context) fd.append("context", context.slice(-120));
+  if (sharedToken) fd.append("shared_token", sharedToken);
   return requestJson("/api/stt/transcribe", {
     method: "POST",
     body: fd,
@@ -282,6 +362,10 @@ export function uploadFiles(bookId, files, onProgress) {
 
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `/api/books/${encodeURIComponent(bookId)}/upload`);
+    const token = getStoredToken();
+    if (token) {
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    }
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && typeof onProgress === "function") {
