@@ -250,6 +250,26 @@ describe("Flipbook Diary Mockup UI", () => {
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog", { name: "Unsaved changes" })).not.toBeInTheDocument();
+
+    // Zoom & Move controls + overflow-hidden viewport + Reset
+    const viewport = screen.getByTestId("book-viewport");
+    expect(viewport).toHaveClass("overflow-hidden");
+    await user.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(screen.getByText("110%")).toBeInTheDocument();
+    const moveBtn = screen.getByRole("button", { name: /move/i });
+    await user.click(moveBtn);
+    expect(moveBtn).toHaveAttribute("aria-pressed", "true");
+    expect(viewport).toHaveClass("cursor-grab");
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(screen.getByText("100%")).toBeInTheDocument();
+
+    // Preview mode minimizes left & right sidebars + bottom bar, and Exit preview restores them
+    await user.click(screen.getByRole("button", { name: /^preview$/i }));
+    expect(screen.queryByPlaceholderText("Filter entries...")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /show entries/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /show editor/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /exit preview/i }));
+    expect(screen.getByPlaceholderText("Filter entries...")).toBeInTheDocument();
   });
 
   it("toggles allow-edit in share modal and opens editable shared workspace", async () => {

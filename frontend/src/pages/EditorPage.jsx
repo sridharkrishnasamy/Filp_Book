@@ -94,6 +94,8 @@ export default function EditorPage({ sharedToken = null } = {}) {
   const [panelMode, setPanelMode] = useState("entry");
   const [selectedPageId, setSelectedPageId] = useState(null);
   const [targetFlipRequest, setTargetFlipRequest] = useState(null);
+  const [showEntries, setShowEntries] = useState(true);
+  const [showEditor, setShowEditor] = useState(true);
 
   // Entry editor form state
   const [editDate, setEditDate] = useState(todayDDMMYYYY);
@@ -638,6 +640,16 @@ export default function EditorPage({ sharedToken = null } = {}) {
   const shareUrl = shareToken ? `${window.location.origin}/view/${shareToken}` : "";
   const totalBookPages = layout.items.length + 2;
   const activeTemplateDef = findTemplateDef(book.template, catalog);
+  const isPreviewMode = !showEntries && !showEditor;
+
+  let workspaceColsClass = "lg:grid-cols-[1fr]";
+  if (showEntries && showEditor) {
+    workspaceColsClass = "lg:grid-cols-[230px_1fr_300px] xl:grid-cols-[240px_1fr_320px]";
+  } else if (showEntries) {
+    workspaceColsClass = "lg:grid-cols-[230px_1fr] xl:grid-cols-[240px_1fr]";
+  } else if (showEditor) {
+    workspaceColsClass = "lg:grid-cols-[1fr_300px] xl:grid-cols-[1fr_320px]";
+  }
 
   // Live book object reflects edited title/author/grateful/font-size/cover-size/back-cover immediately
   const liveBook = {
@@ -683,6 +695,33 @@ export default function EditorPage({ sharedToken = null } = {}) {
         </div>
 
         <div className="flex items-center gap-2 relative">
+          <button
+            type="button"
+            aria-pressed={isPreviewMode}
+            onClick={() => {
+              if (isPreviewMode) {
+                setShowEntries(true);
+                setShowEditor(true);
+              } else {
+                setShowEntries(false);
+                setShowEditor(false);
+                setMobileEditorOpen(false);
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border font-label text-label-sm sm:text-label-lg transition-colors ${
+              isPreviewMode
+                ? "bg-light-primary-container border-light-primary text-light-on-primary-container"
+                : "bg-light-surface-container-low border-light-outline-variant text-light-on-surface hover:bg-light-surface-container"
+            }`}
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              {isPreviewMode ? "visibility_off" : "visibility"}
+            </span>
+            <span className="hidden sm:inline">
+              {isPreviewMode ? "Exit preview" : "Preview"}
+            </span>
+          </button>
+
           {!isSharedMode && (
             <button
               type="button"
@@ -749,17 +788,31 @@ export default function EditorPage({ sharedToken = null } = {}) {
       </header>
 
       {/* Three-Column Workspace */}
-      <main className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[230px_1fr_300px] xl:grid-cols-[240px_1fr_320px]">
+      <main className={`flex-1 min-h-0 grid grid-cols-1 ${workspaceColsClass}`}>
         {/* Left Column: Entries Sidebar */}
-        <aside className="no-print hidden lg:flex min-h-0 border-r border-light-outline-variant bg-light-surface-container-low p-3.5 flex-col justify-between gap-3">
+        {showEntries && (
+          <aside className="no-print hidden lg:flex min-h-0 border-r border-light-outline-variant bg-light-surface-container-low p-3.5 flex-col justify-between gap-3">
           <div className="flex flex-col gap-2.5 min-h-0 flex-1">
             <div className="flex items-center justify-between shrink-0">
               <span className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
                 Entries
               </span>
-              <span className="font-label text-label-sm text-light-on-surface-variant">
-                {pages.length} items
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-label text-label-sm text-light-on-surface-variant">
+                  {pages.length} items
+                </span>
+                <button
+                  type="button"
+                  title="Minimize entries sidebar"
+                  aria-label="Minimize entries sidebar"
+                  onClick={() => setShowEntries(false)}
+                  className="p-0.5 rounded hover:bg-light-surface-container text-light-on-surface-variant"
+                >
+                  <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                    chevron_left
+                  </span>
+                </button>
+              </div>
             </div>
 
             <label className="relative flex items-center shrink-0">
@@ -883,16 +936,51 @@ export default function EditorPage({ sharedToken = null } = {}) {
               {layout.blankAdded ? "1 blank added" : "0 blank"}
             </span>
           </div>
-        </aside>
+          </aside>
+        )}
 
         {/* Center Stage: Flipbook Hero (shifted higher up) */}
-        <section className="bg-light-surface-dim px-3 sm:px-4 pt-2 pb-4 flex flex-col items-center justify-start gap-2 min-w-0 min-h-0 overflow-hidden">
+        <section className="relative bg-light-surface-dim px-3 sm:px-4 pt-2 pb-4 flex flex-col items-center justify-start gap-2 min-w-0 min-h-0 overflow-hidden">
+          {(!showEntries || !showEditor) && (
+            <div className="no-print hidden lg:flex w-full items-center justify-between pointer-events-none z-20 shrink-0">
+              {!showEntries ? (
+                <button
+                  type="button"
+                  onClick={() => setShowEntries(true)}
+                  className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm shadow-sm hover:bg-light-surface-container"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    menu_open
+                  </span>
+                  <span>Show entries</span>
+                </button>
+              ) : (
+                <span />
+              )}
+              {!showEditor ? (
+                <button
+                  type="button"
+                  onClick={() => setShowEditor(true)}
+                  className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm shadow-sm hover:bg-light-surface-container"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    edit
+                  </span>
+                  <span>Show editor</span>
+                </button>
+              ) : (
+                <span />
+              )}
+            </div>
+          )}
+
           <div className="flex-1 w-full min-h-0 flex items-start justify-center">
             <Flipbook
               book={liveBook}
               pages={pages}
               templateDef={activeTemplateDef}
               targetFlipRequest={targetFlipRequest}
+              readOnly={isPreviewMode}
               onDeletePage={handleSoftDeletePage}
               onLayoutChange={handleLayoutChange}
               onFlipIndexChange={(idx, items) => {
@@ -936,7 +1024,9 @@ export default function EditorPage({ sharedToken = null } = {}) {
           className={`no-print border-l border-light-outline-variant bg-light-surface-container-low p-4 flex-col justify-between gap-3 min-h-0 overflow-y-auto ${
             mobileEditorOpen
               ? "fixed inset-0 z-30 flex pb-20 lg:static lg:pb-4"
-              : "hidden lg:flex"
+              : showEditor
+              ? "hidden lg:flex"
+              : "hidden"
           }`}
         >
           {/* Panel Mode Switcher: Entry | Cover */}
@@ -976,15 +1066,28 @@ export default function EditorPage({ sharedToken = null } = {}) {
               </div>
             </div>
 
-            {panelMode === "entry" && selectedPage && (
+            <div className="flex items-center gap-2">
+              {panelMode === "entry" && selectedPage && (
+                <button
+                  type="button"
+                  onClick={() => handleSoftDeletePage(selectedPage.id)}
+                  className="text-light-error font-label text-label-sm hover:underline"
+                >
+                  Delete
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => handleSoftDeletePage(selectedPage.id)}
-                className="text-light-error font-label text-label-sm hover:underline"
+                title="Minimize editor panel"
+                aria-label="Minimize editor panel"
+                onClick={() => setShowEditor(false)}
+                className="hidden lg:inline-flex p-0.5 rounded hover:bg-light-surface-container text-light-on-surface-variant"
               >
-                Delete
+                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                  chevron_right
+                </span>
               </button>
-            )}
+            </div>
           </div>
 
           {panelMode === "cover" ? (
@@ -1348,7 +1451,8 @@ export default function EditorPage({ sharedToken = null } = {}) {
       </main>
 
       {/* Book-Level Footer Bar */}
-      <footer className="no-print shrink-0 w-full border-t border-light-outline-variant bg-light-surface-container-low px-4 sm:px-5 py-2 pb-16 md:pb-2 flex flex-wrap items-center justify-between gap-2.5">
+      {!isPreviewMode && (
+        <footer className="no-print shrink-0 w-full border-t border-light-outline-variant bg-light-surface-container-low px-4 sm:px-5 py-2 pb-16 md:pb-2 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
           <div className="flex items-center gap-1.5">
             <span className="font-label text-label-sm text-light-on-surface-variant shrink-0">
@@ -1457,7 +1561,8 @@ export default function EditorPage({ sharedToken = null } = {}) {
             </button>
           )}
         </div>
-      </footer>
+        </footer>
+      )}
 
       <MobileNav
         active="write"

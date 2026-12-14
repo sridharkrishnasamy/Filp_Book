@@ -73,6 +73,11 @@ export default function Flipbook({
   const [jumpValue, setJumpValue] = useState("1");
   const [fontsReady, setFontsReady] = useState(0);
   const [zoom, setZoom] = useState(100);
+  const [moveMode, setMoveMode] = useState(false);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+  const dragStartRef = useRef(null);
   const [userSinglePage, setUserSinglePage] = useState(null); // null => auto by width
   const [stageSize, setStageSize] = useState({ width: 760, height: 540 });
 
@@ -144,7 +149,7 @@ export default function Flipbook({
   const singlePageMode = userSinglePage !== null ? userSinglePage : isNarrow;
 
   // Compute exact 3:4 page size fitting within the stage height & width
-  const controlsReserve = 86;
+  const controlsReserve = 96;
   const availH = Math.max(240, stageSize.height - controlsReserve);
   const availW = Math.max(240, stageSize.width - 20);
 
@@ -180,6 +185,11 @@ export default function Flipbook({
     const onKeyDown = (e) => {
       const tag = e.target?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        setSpaceHeld(true);
+        return;
+      }
       const api = flipRef.current?.pageFlip?.();
       if (!api) return;
       if (e.key === "ArrowLeft") {
@@ -190,8 +200,17 @@ export default function Flipbook({
         api.flipNext();
       }
     };
+    const onKeyUp = (e) => {
+      if (e.code === "Space") {
+        setSpaceHeld(false);
+      }
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
   }, []);
 
   if (!book) {
@@ -246,8 +265,64 @@ export default function Flipbook({
     .map((p) => `${p.id}:${p.date}:${p.day}:${p.text?.length}:${p.mood}:${p.weather}:${p.photo_url}`)
     .join("|")}`;
 
+  const canGrab = moveMode || spaceHeld;
+  const hasViewTransform = zoom !== 100 || pan.x !== 0 || pan.y !== 0;
+
+  const stopIfPanning = (e) => {
+    if (!canGrab && e.button !== 1) return;
+    if (e.target?.closest?.("button, a, input")) return;
+    e.stopPropagation();
+  };
+
+  const handleBookPointerDownCapture = (e) => {
+    if (!canGrab && e.button !== 1) return;
+    if (e.target?.closest?.("button, a, input")) return;
+    e.stopPropagation();
+    e.preventDefault();
+    dragStartRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: pan.x,
+      origY: pan.y,
+    };
+    setIsDragging(true);
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore in synthetic jsdom environments without pointer capture
+    }
+  };
+
+  const handleBookPointerMove = (e) => {
+    const start = dragStartRef.current;
+    if (!start) return;
+    const scaleFactor = zoom / 100;
+    const maxPanX = Math.max(180, Math.round(pageWidth * scaleFactor));
+    const maxPanY = Math.max(180, Math.round(pageHeight * scaleFactor));
+    const nextX = Math.max(-maxPanX, Math.min(maxPanX, start.origX + (e.clientX - start.startX)));
+    const nextY = Math.max(-maxPanY, Math.min(maxPanY, start.origY + (e.clientY - start.startY)));
+    setPan({ x: nextX, y: nextY });
+  };
+
+  const handleBookPointerUp = (e) => {
+    if (!dragStartRef.current) return;
+    dragStartRef.current = null;
+    setIsDragging(false);
+    try {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore in jsdom
+    }
+  };
+
+  const handleResetView = () => {
+    setZoom(100);
+    setPan({ x: 0, y: 0 });
+  };
+
   return (
-    <div ref={stageRef} className="w-full h-full flex flex-col items-center justify-start pt-1 sm:pt-2 gap-2.5 min-h-[360px]">
+    <div ref={stageRef} className="w-full h-full flex flex-col items-center justify-between pt-1 sm:pt-2 gap-2 min-h-[360px]">
       <div
         id="measure"
         className="fb-page handmade measure-box"
@@ -263,14 +338,29 @@ export default function Flipbook({
 
       <div
         id="book"
-        className="w-full flex justify-center items-center py-2"
+        data-testid="book-viewport"
+        onMouseDownCapture={stopIfPanning}
+        onTouchStartCapture={stopIfPanning}
+        onPointerDownCapture={handleBookPointerDownCapture}
+        onPointerMove={handleBookPointerMove}
+        onPointerUp={handleBookPointerUp}
+        onPointerCancel={handleBookPointerUp}
+        onDoubleClick={() => {
+          if (canGrab) setPan({ x: 0, y: 0 });
+        }}
+        className={`w-full flex-1 min-h-0 overflow-hidden relative flex justify-center items-center py-2 select-none ${
+          isDragging ? "cursor-grabbing" : canGrab ? "cursor-grab" : ""
+        }`}
+        style={{ minHeight: `${Math.min(pageHeight + 24, availH)}px` }}
       >
         <div
-          className="fb-3d-shell transition-transform duration-200 origin-center"
+          className={`fb-3d-shell origin-center ${
+            isDragging ? "" : "transition-transform duration-200"
+          }`}
           style={{
             width: singlePageMode ? `${pageWidth}px` : `${pageWidth * 2}px`,
             height: `${pageHeight}px`,
-            transform: `translateX(${shiftPct}) scale(${zoom / 100})`,
+            transform: `translate3d(${pan.x}px, ${pan.y}px, 0) translateX(${shiftPct}) scale(${zoom / 100})`,
           }}
         >
           <div className={decorClass} style={decorStyle} aria-hidden="true">
@@ -374,7 +464,7 @@ export default function Flipbook({
       </div>
 
       {/* Flipbook Controls */}
-      <div className="no-print flex flex-wrap items-center justify-center gap-2 sm:gap-3">
+      <div className="no-print relative z-20 shrink-0 flex flex-wrap items-center justify-center gap-2 sm:gap-3 pt-1">
         <div className="flex items-center gap-1.5 bg-light-surface-container-low border border-light-outline-variant rounded-md px-2.5 py-1 shadow-sm">
           <button
             type="button"
@@ -431,7 +521,7 @@ export default function Flipbook({
           <button
             type="button"
             aria-label="Zoom out"
-            onClick={() => setZoom((z) => Math.max(80, z - 5))}
+            onClick={() => setZoom((z) => Math.max(70, z - 10))}
             className="p-0.5 rounded hover:bg-light-surface-container text-light-on-surface-variant"
           >
             <span className="material-symbols-outlined text-title-md">remove</span>
@@ -442,11 +532,38 @@ export default function Flipbook({
           <button
             type="button"
             aria-label="Zoom in"
-            onClick={() => setZoom((z) => Math.min(115, z + 5))}
+            onClick={() => setZoom((z) => Math.min(180, z + 10))}
             className="p-0.5 rounded hover:bg-light-surface-container text-light-on-surface-variant"
           >
             <span className="material-symbols-outlined text-title-md">add</span>
           </button>
+          <span className="text-light-outline-variant mx-1">|</span>
+          <button
+            type="button"
+            aria-pressed={moveMode}
+            title="Grab & move the book (or hold Space while dragging)"
+            onClick={() => setMoveMode((m) => !m)}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-label text-label-sm transition-colors ${
+              moveMode
+                ? "bg-light-primary text-light-on-primary"
+                : "hover:bg-light-surface-container text-light-on-surface-variant"
+            }`}
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              pan_tool
+            </span>
+            <span>Move</span>
+          </button>
+          {hasViewTransform && (
+            <button
+              type="button"
+              onClick={handleResetView}
+              title="Reset zoom & position"
+              className="px-2 py-0.5 rounded hover:bg-light-surface-container font-label text-label-sm text-light-on-surface-variant"
+            >
+              Reset
+            </button>
+          )}
           <span className="text-light-outline-variant mx-1">|</span>
           <button
             type="button"
@@ -459,7 +576,7 @@ export default function Flipbook({
       </div>
 
       <div
-        className="no-print font-label text-label-sm text-light-on-surface-variant tabular-nums"
+        className="no-print relative z-20 shrink-0 font-label text-label-sm text-light-on-surface-variant tabular-nums"
         data-testid="count-summary"
       >
         {totalPages} pages total ({innerCount} inner + cover + back
