@@ -6,7 +6,7 @@
 
 import React, { createContext, useContext } from "react";
 import { renderFormattedText } from "../utils/richText";
-import { BODY_SCALE_MAP, DAY_LETTERS, getPagePhotos } from "../utils/theme";
+import { BODY_SCALE_MAP, DAY_LETTERS, getPagePhotos, resolveBackendUrl } from "../utils/theme";
 
 export const ActivePageContext = createContext(null);
 
@@ -81,7 +81,7 @@ const DiaryPage = React.forwardRef(function DiaryPage(
     kind === "theme" && !usesDiaryImage ? `t-${val}` : "";
   const bgImageStyle =
     kind === "img"
-      ? { backgroundImage: `url('/templates/${encodeURIComponent(val)}')` }
+      ? { backgroundImage: `url('${resolveBackendUrl(`/templates/${encodeURIComponent(val)}`)}')` }
       : undefined;
 
   const renderEditBadge = () => {
@@ -162,7 +162,7 @@ const DiaryPage = React.forwardRef(function DiaryPage(
     if (templateDef?.page_image) {
       return (
         <div ref={ref} className="fb-page">
-          <img src={templateDef.page_image} alt="" className="page-bg-img" />
+          <img src={resolveBackendUrl(templateDef.page_image)} alt="" className="page-bg-img" />
         </div>
       );
     }
@@ -244,7 +244,7 @@ const DiaryPage = React.forwardRef(function DiaryPage(
                 }`}
               >
                 <img
-                  src={url}
+                  src={resolveBackendUrl(url)}
                   alt={`Entry attachment ${pIdx + 1}`}
                   className={`pointer-events-none ${
                     photos.length === 1 ? "w-16 h-16" : "w-12 h-12"
@@ -275,7 +275,7 @@ const DiaryPage = React.forwardRef(function DiaryPage(
         ref={ref}
         className="fb-page relative"
         style={{
-          backgroundImage: `url('${templateDef.page_image}')`,
+          backgroundImage: `url('${resolveBackendUrl(templateDef.page_image)}')`,
           backgroundSize: "100% 100%",
           color: templateDef.ink_color || "#4A3626",
         }}
@@ -364,7 +364,7 @@ const DiaryPage = React.forwardRef(function DiaryPage(
                 className="p-0.5 bg-white rounded border border-light-outline-variant shadow-sm hover:scale-105 transition-transform cursor-zoom-in"
               >
                 <img
-                  src={url}
+                  src={resolveBackendUrl(url)}
                   alt={`Entry attachment ${pIdx + 1}`}
                   className={`pointer-events-none ${
                     photos.length === 1 ? "w-14 h-14" : "w-11 h-11"
@@ -483,7 +483,7 @@ const DiaryPage = React.forwardRef(function DiaryPage(
                 className="bg-white p-1 rounded-sm border border-light-outline-variant shadow-sm hover:scale-105 transition-transform cursor-zoom-in"
               >
                 <img
-                  src={url}
+                  src={resolveBackendUrl(url)}
                   alt={`Entry attachment ${pIdx + 1}`}
                   className="pointer-events-none max-h-20 w-auto object-cover rounded-sm"
                 />

@@ -4,6 +4,8 @@
  * Updated: 2026-12-11
  */
 
+import { resolveBackendUrl } from "../utils/theme";
+
 const TOKEN_STORAGE_KEY = "flipbook_auth_token";
 const USER_STORAGE_KEY = "flipbook_auth_user";
 
@@ -43,19 +45,20 @@ export function clearStoredAuth() {
 }
 
 async function requestJson(url, options = {}) {
+  const targetUrl = resolveBackendUrl(url);
   const token = getStoredToken();
   const headers = new Headers(options.headers || {});
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetch(targetUrl, { ...options, headers });
   const contentType = res.headers.get("content-type") || "";
   const data = contentType.includes("application/json")
     ? await res.json()
     : { detail: await res.text() };
 
   if (!res.ok) {
-    if (res.status === 401 && !url.startsWith("/api/auth/login")) {
+    if (res.status === 401 && !url.includes("/api/auth/login")) {
       clearStoredAuth();
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("flipbook:unauthorized"));
@@ -320,21 +323,21 @@ export function restoreSharedPage(token, pageId) {
 export function getExportBackupUrl(bookId) {
   const token = getStoredToken();
   const qs = token ? `?auth_token=${encodeURIComponent(token)}` : "";
-  return `/api/books/${encodeURIComponent(bookId)}/export${qs}`;
+  return resolveBackendUrl(`/api/books/${encodeURIComponent(bookId)}/export${qs}`);
 }
 
 export function getExportPdfUrl(bookId) {
   const token = getStoredToken();
   const qs = token ? `?auth_token=${encodeURIComponent(token)}` : "";
-  return `/api/books/${encodeURIComponent(bookId)}/export-pdf${qs}`;
+  return resolveBackendUrl(`/api/books/${encodeURIComponent(bookId)}/export-pdf${qs}`);
 }
 
 export function getSharedExportBackupUrl(token) {
-  return `/api/shared/${encodeURIComponent(token)}/export`;
+  return resolveBackendUrl(`/api/shared/${encodeURIComponent(token)}/export`);
 }
 
 export function getSharedExportPdfUrl(token) {
-  return `/api/shared/${encodeURIComponent(token)}/export-pdf`;
+  return resolveBackendUrl(`/api/shared/${encodeURIComponent(token)}/export-pdf`);
 }
 
 export function transcribeSpeechChunk(
@@ -361,7 +364,7 @@ export function uploadFiles(bookId, files, onProgress) {
     }
 
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `/api/books/${encodeURIComponent(bookId)}/upload`);
+    xhr.open("POST", resolveBackendUrl(`/api/books/${encodeURIComponent(bookId)}/upload`));
     const token = getStoredToken();
     if (token) {
       xhr.setRequestHeader("Authorization", `Bearer ${token}`);

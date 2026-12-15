@@ -5,6 +5,7 @@
  */
 
 import React from "react";
+import { resolveBackendUrl } from "../utils/theme";
 
 const TextPage = React.forwardRef(function TextPage(
   { page, template = "theme:cream", pageNumber, readOnly = false, onDelete },
@@ -15,7 +16,7 @@ const TextPage = React.forwardRef(function TextPage(
     kind === "theme" && val !== "cream" && val !== "handmade" ? `t-${val}` : "";
   const bgImageStyle =
     kind === "img"
-      ? { backgroundImage: `url('/templates/${encodeURIComponent(val)}')` }
+      ? { backgroundImage: `url('${resolveBackendUrl(`/templates/${encodeURIComponent(val)}`)}')` }
       : undefined;
 
   return (

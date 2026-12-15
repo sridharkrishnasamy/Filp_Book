@@ -5,6 +5,7 @@
  */
 
 import React from "react";
+import { resolveBackendUrl } from "../utils/theme";
 
 const ImagePage = React.forwardRef(function ImagePage(
   { page, pageNumber, readOnly = false, onDelete },
@@ -12,7 +13,7 @@ const ImagePage = React.forwardRef(function ImagePage(
 ) {
   return (
     <div ref={ref} className="fb-page flex flex-col justify-between bg-white">
-      <img src={page.url} alt="Uploaded page" className="full-img flex-1" />
+      <img src={resolveBackendUrl(page.url)} alt="Uploaded page" className="full-img flex-1" />
       {pageNumber !== undefined && (
         <span className="absolute bottom-2 right-3 px-2 py-0.5 rounded bg-light-surface-container-low/90 font-label text-label-sm text-light-on-surface-variant tabular-nums">
           {pageNumber}

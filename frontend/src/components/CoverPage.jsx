@@ -10,6 +10,7 @@ import {
   computeBackPhraseSize,
   formatBalancedCoverTitle,
   getTemplateLabel,
+  resolveBackendUrl,
 } from "../utils/theme";
 
 function computeCoverFontSize(text, coverSize = "large") {
@@ -194,7 +195,7 @@ const CoverPage = React.forwardRef(function CoverPage(
         className="fb-page relative"
         style={{ color: templateDef.ink_color || "#4A3626", containerType: "size" }}
       >
-        <img src={templateDef.cover_image} alt="" className="page-bg-img" />
+        <img src={resolveBackendUrl(templateDef.cover_image)} alt="" className="page-bg-img" />
         {titleField?.enabled && (
           <h2
             className="absolute z-[2] font-display text-center leading-tight px-2 whitespace-pre-line"

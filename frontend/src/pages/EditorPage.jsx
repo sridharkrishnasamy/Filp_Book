@@ -46,6 +46,7 @@ import {
   formatSidebarDate,
   getPagePhotos,
   getTemplateLabel,
+  resolveBackendUrl,
 } from "../utils/theme";
 import { toggleBoldInSelection } from "../utils/richText";
 
@@ -1704,7 +1705,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
                           className="block rounded overflow-hidden border border-light-outline-variant bg-white hover:opacity-90 cursor-zoom-in"
                         >
                           <img
-                            src={url}
+                            src={resolveBackendUrl(url)}
                             alt={`Attached entry photo ${idx + 1}`}
                             className="w-14 h-14 object-cover"
                           />

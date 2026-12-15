@@ -5,6 +5,7 @@
  */
 
 import React, { useEffect } from "react";
+import { resolveBackendUrl } from "../utils/theme";
 
 export default function PhotoLightboxModal({
   images = [],
@@ -71,7 +72,7 @@ export default function PhotoLightboxModal({
           )}
 
           <img
-            src={images[safeIndex]}
+            src={resolveBackendUrl(images[safeIndex])}
             alt={`Entry photo ${safeIndex + 1}`}
             className="max-h-[78vh] max-w-full rounded-lg shadow-2xl object-contain bg-[#181310] border border-white/15"
           />

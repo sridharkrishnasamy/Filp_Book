@@ -199,3 +199,35 @@ export function formatRelativeDate(isoStr) {
   if (diffDays < 7) return `${diffDays} days ago`;
   return d.toLocaleDateString();
 }
+
+const RAW_API_BASE =
+  (typeof import.meta !== "undefined" && import.meta.env && import.meta.env.VITE_API_URL) || "";
+
+export const API_BASE_URL = String(RAW_API_BASE).trim().replace(/\/+$/, "");
+
+/**
+ * Resolve backend-hosted /api, /uploads, and /templates paths against VITE_API_URL
+ * when deployed across split origins (e.g. Cloudflare Pages + Render), while leaving
+ * relative paths unchanged locally (Vite proxy) or in single-container Docker builds.
+ */
+export function resolveBackendUrl(url, baseOverride = API_BASE_URL) {
+  if (!url || typeof url !== "string") return url;
+  const base = String(baseOverride || "").trim().replace(/\/+$/, "");
+  if (!base) return url;
+  if (
+    url.startsWith("http://") ||
+    url.startsWith("https://") ||
+    url.startsWith("blob:") ||
+    url.startsWith("data:")
+  ) {
+    return url;
+  }
+  if (
+    url.startsWith("/api/") ||
+    url.startsWith("/uploads/") ||
+    url.startsWith("/templates/")
+  ) {
+    return `${base}${url}`;
+  }
+  return url;
+}

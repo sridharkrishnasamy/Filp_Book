@@ -9,7 +9,7 @@ import { Link } from "react-router-dom";
 import { getBook, getTemplatesCatalog, listBooks } from "../api/client";
 import CoverPage from "../components/CoverPage";
 import { useAuth } from "../context/AuthContext";
-import { DAY_LETTERS, findTemplateDef } from "../utils/theme";
+import { DAY_LETTERS, findTemplateDef, resolveBackendUrl } from "../utils/theme";
 import { renderFormattedText } from "../utils/richText";
 
 const DEMO_BOOK = {
@@ -221,7 +221,7 @@ export default function LandingPage() {
                   {current?.type === "image" ? (
                     <div className="flex-1 flex flex-col items-center justify-center gap-2">
                       <img
-                        src={current.url}
+                        src={resolveBackendUrl(current.url)}
                         alt="Book page"
                         className="max-h-[300px] w-full object-contain rounded"
                       />
