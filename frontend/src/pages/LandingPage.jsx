@@ -10,6 +10,7 @@ import { getBook, getTemplatesCatalog, listBooks } from "../api/client";
 import CoverPage from "../components/CoverPage";
 import { useAuth } from "../context/AuthContext";
 import { DAY_LETTERS, findTemplateDef } from "../utils/theme";
+import { renderFormattedText } from "../utils/richText";
 
 const DEMO_BOOK = {
   id: null,
@@ -262,7 +263,7 @@ export default function LandingPage() {
                           className="font-handwriting text-handwriting-md text-light-on-surface whitespace-pre-wrap line-clamp-[9]"
                           style={{ fontFamily }}
                         >
-                          {current.text}
+                          {renderFormattedText(current.text)}
                         </p>
                       </div>
 

@@ -22,6 +22,7 @@ vi.mock("../api/client", () => ({
 }));
 
 import * as api from "../api/client";
+import { getCornerRadius, isBookCornerPoint } from "../components/Flipbook";
 import EditorPage from "../pages/EditorPage";
 
 function getShownCount(container) {
@@ -88,6 +89,18 @@ describe("Real HTMLFlipBook + StrictMode rendering", () => {
       await waitFor(() => expect(screen.getByText("page 1 of 6")).toBeInTheDocument());
       await waitFor(() => expect(getShownCount(container)).toBeGreaterThan(0));
 
+      // Clicking on the book cover triggers flip cleanly (not blocked)
+      const stfBlock = container.querySelector(".stf__block");
+      expect(stfBlock).toBeTruthy();
+      const coverEl = container.querySelector(".fb-page.handmade");
+      await user.pointer([
+        { keys: "[MouseLeft>]", target: coverEl, coords: { x: 200, y: 200 } },
+        { keys: "[/MouseLeft]", target: coverEl, coords: { x: 200, y: 200 } },
+      ]);
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 80));
+      });
+
       await user.click(screen.getByRole("button", { name: /14 Dec Thu/i }));
       await act(async () => {
         await new Promise((r) => setTimeout(r, 80));
@@ -114,8 +127,41 @@ describe("Real HTMLFlipBook + StrictMode rendering", () => {
       await user.click(addBtns[addBtns.length - 1]);
       await screen.findByText("New entry added");
       await waitFor(() => expect(getShownCount(container)).toBe(2));
+
+      // Selecting XL keeps size class & --body-scale intact on real StPageFlip inner body element
+      await user.selectOptions(screen.getByLabelText("Diary font size"), "xl");
+      await waitFor(() => {
+        const bodyEls = container.querySelectorAll(".fb-page.handmade .f.body.fb-sz-xl");
+        expect(bodyEls.length).toBeGreaterThan(0);
+        expect(bodyEls[0].style.getPropertyValue("--body-scale")).toBe("1.52");
+      });
     } finally {
       Object.defineProperty(document, "fonts", { configurable: true, value: origFonts });
     }
+  });
+
+  it("limits page flipping hit zones strictly to tight 4 corners in landscape and portrait", () => {
+    const rect = { width: 800, height: 560, pageWidth: 400 };
+    expect(getCornerRadius(400)).toBe(32);
+
+    // Landscape 4 corners inside 32px radius trigger flip
+    expect(isBookCornerPoint({ x: 16, y: 16 }, rect, "landscape")).toBe(true);
+    expect(isBookCornerPoint({ x: 16, y: 544 }, rect, "landscape")).toBe(true);
+    expect(isBookCornerPoint({ x: 784, y: 16 }, rect, "landscape")).toBe(true);
+    expect(isBookCornerPoint({ x: 784, y: 544 }, rect, "landscape")).toBe(true);
+
+    // Too far from corners (old StPageFlip 138px square / mid-page) are rejected
+    expect(isBookCornerPoint({ x: 70, y: 70 }, rect, "landscape")).toBe(false);
+    expect(isBookCornerPoint({ x: 730, y: 70 }, rect, "landscape")).toBe(false);
+    expect(isBookCornerPoint({ x: 70, y: 490 }, rect, "landscape")).toBe(false);
+    expect(isBookCornerPoint({ x: 730, y: 490 }, rect, "landscape")).toBe(false);
+    expect(isBookCornerPoint({ x: 400, y: 280 }, rect, "landscape")).toBe(false);
+
+    // Portrait single-page 4 corners (x runs from pageWidth=400 to width=800)
+    expect(isBookCornerPoint({ x: 416, y: 16 }, rect, "portrait")).toBe(true);
+    expect(isBookCornerPoint({ x: 416, y: 544 }, rect, "portrait")).toBe(true);
+    expect(isBookCornerPoint({ x: 784, y: 16 }, rect, "portrait")).toBe(true);
+    expect(isBookCornerPoint({ x: 784, y: 544 }, rect, "portrait")).toBe(true);
+    expect(isBookCornerPoint({ x: 475, y: 75 }, rect, "portrait")).toBe(false);
   });
 });

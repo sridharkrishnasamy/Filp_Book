@@ -56,6 +56,69 @@ export function buildFlipbookLayout(pages, template, measureEl) {
   return { items, blankAdded };
 }
 
+export function getCornerRadius(pageWidth) {
+  return Math.min(34, Math.max(22, Math.round((pageWidth || 400) * 0.08)));
+}
+
+export function isBookCornerPoint(bookPos, rect, orientation = "landscape") {
+  if (!bookPos || !rect) return false;
+  const { width, height, pageWidth } = rect;
+  if (!width || !height || !pageWidth) return false;
+
+  const r = getCornerRadius(pageWidth);
+  const minX = orientation === "portrait" ? pageWidth : 0;
+  const maxX = width;
+  const x = bookPos.x;
+  const y = bookPos.y;
+
+  if (x <= minX || x >= maxX || y <= 0 || y >= height) return false;
+
+  const dxLeft = x - minX;
+  const dxRight = maxX - x;
+  const dyTop = y;
+  const dyBottom = height - y;
+
+  return (
+    Math.hypot(dxLeft, dyTop) <= r ||
+    Math.hypot(dxLeft, dyBottom) <= r ||
+    Math.hypot(dxRight, dyTop) <= r ||
+    Math.hypot(dxRight, dyBottom) <= r
+  );
+}
+
+function patchTightCornerInteraction(api) {
+  if (!api) return;
+  const ctrl = typeof api.getFlipController === "function" ? api.getFlipController() : null;
+  if (!ctrl || ctrl.__tightCornerPatched) return;
+  ctrl.__tightCornerPatched = true;
+
+  ctrl.isPointOnCorners = (globalPos) => {
+    const render = typeof api.getRender === "function" ? api.getRender() : null;
+    if (!render || typeof render.convertToBook !== "function") return false;
+    const rect = render.getRect();
+    const orientation =
+      typeof render.getOrientation === "function" ? render.getOrientation() : "landscape";
+    const bookPos = render.convertToBook(globalPos);
+    return isBookCornerPoint(bookPos, rect, orientation);
+  };
+
+  const ui = typeof api.getUI === "function" ? api.getUI() : null;
+  if (ui && typeof ui.getMousePos === "function" && typeof ui.getDistElement === "function") {
+    const origGetMousePos = ui.getMousePos.bind(ui);
+    ui.getMousePos = (clientX, clientY) => {
+      const distEl = ui.getDistElement();
+      if (!distEl || !distEl.offsetWidth) return origGetMousePos(clientX, clientY);
+      const box = distEl.getBoundingClientRect();
+      const scaleX = box.width > 0 ? box.width / distEl.offsetWidth : 1;
+      const scaleY = box.height > 0 && distEl.offsetHeight ? box.height / distEl.offsetHeight : scaleX;
+      return {
+        x: (clientX - box.left) / (scaleX || 1),
+        y: (clientY - box.top) / (scaleY || 1),
+      };
+    };
+  }
+}
+
 export default function Flipbook({
   book,
   pages,
@@ -121,11 +184,13 @@ export default function Flipbook({
     let active = true;
     if (document.fonts && typeof document.fonts.load === "function") {
       Promise.all([
-        document.fonts.load("600 20px Caveat"),
+        document.fonts.load("500 20px Caveat"),
+        document.fonts.load("700 20px Caveat"),
         document.fonts.load("400 20px Satisfy"),
         document.fonts.load("400 20px Nunito"),
         document.fonts.load("400 20px 'Patrick Hand'"),
         document.fonts.load("400 20px Kalam"),
+        document.fonts.load("700 20px Kalam"),
       ])
         .catch(() => {})
         .finally(() => {
@@ -483,15 +548,24 @@ export default function Flipbook({
     ]
   );
 
-  // Ensure a freshly mounted HTMLFlipBook lands on activeStartPage even if page-flip resets during init
+  // Ensure freshly mounted HTMLFlipBook restricts flip hits to tight 4-corner zones and honors activeStartPage
+  const handleFlipInit = useCallback(() => {
+    const api = flipRef.current?.pageFlip?.();
+    if (api) patchTightCornerInteraction(api);
+  }, []);
+
   const startPageRef = useRef(activeStartPage);
   startPageRef.current = activeStartPage;
   useEffect(() => {
-    if (startPageRef.current <= 0) return undefined;
+    const apiImmediate = flipRef.current?.pageFlip?.();
+    if (apiImmediate) patchTightCornerInteraction(apiImmediate);
+
     const timer = setTimeout(() => {
       const api = flipRef.current?.pageFlip?.();
-      if (!api || typeof api.getCurrentPageIndex !== "function") return;
-      if (api.getCurrentPageIndex() === 0 && startPageRef.current > 0) {
+      if (!api) return;
+      patchTightCornerInteraction(api);
+      if (typeof api.getCurrentPageIndex !== "function") return;
+      if (startPageRef.current > 0 && api.getCurrentPageIndex() === 0) {
         api.turnToPage?.(startPageRef.current);
       }
     }, 35);
@@ -503,13 +577,12 @@ export default function Flipbook({
       <div
         id="measure"
         className="fb-page handmade measure-box"
-        style={{ "--body-scale": bodyScale }}
         aria-hidden="true"
       >
         <div
           ref={measureBodyRef}
-          className="f body"
-          style={{ fontFamily: FONT_FAMILIES[fontName] || FONT_FAMILIES.Caveat }}
+          className={`f body fb-sz-${fontSize}`}
+          style={{ fontFamily: FONT_FAMILIES[fontName] || FONT_FAMILIES.Caveat, "--body-scale": bodyScale }}
         />
       </div>
 
@@ -558,7 +631,9 @@ export default function Flipbook({
             showCover={true}
             usePortrait={singlePageMode}
             maxShadowOpacity={0.5}
+            disableFlipByClick={false}
             mobileScrollSupport={false}
+            onInit={handleFlipInit}
             onFlip={handleFlipEvent}
           >
             {flipChildren}

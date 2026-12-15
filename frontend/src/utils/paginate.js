@@ -4,6 +4,8 @@
  * Updated: 2026-12-11
  */
 
+import { stripFormattingMarkers } from "./richText";
+
 /**
  * Split a diary entry string into page-sized chunks using a hidden DOM element
  * matching the exact CSS dimensions/font of DiaryPage.
@@ -38,7 +40,7 @@ export function paginateText(text, measureBodyEl, fallbackChars = 700) {
   const splitLongWord = (word) => {
     let piece = "";
     for (const ch of word) {
-      measureBodyEl.textContent = piece + ch;
+      measureBodyEl.textContent = stripFormattingMarkers(piece + ch);
       if (measureBodyEl.scrollHeight > measureBodyEl.clientHeight + 1 && piece) {
         pushChunk(piece);
         piece = ch;
@@ -50,12 +52,12 @@ export function paginateText(text, measureBodyEl, fallbackChars = 700) {
   };
 
   for (const token of tokens) {
-    measureBodyEl.textContent = acc + token;
+    measureBodyEl.textContent = stripFormattingMarkers(acc + token);
     if (measureBodyEl.scrollHeight > measureBodyEl.clientHeight + 1) {
       if (acc.trim()) {
         pushChunk(acc);
         acc = token.trimStart();
-        measureBodyEl.textContent = acc;
+        measureBodyEl.textContent = stripFormattingMarkers(acc);
         if (measureBodyEl.scrollHeight > measureBodyEl.clientHeight + 1 && acc) {
           acc = splitLongWord(acc);
         }

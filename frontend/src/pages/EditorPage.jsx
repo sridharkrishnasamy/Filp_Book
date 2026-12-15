@@ -47,6 +47,7 @@ import {
   getPagePhotos,
   getTemplateLabel,
 } from "../utils/theme";
+import { toggleBoldInSelection } from "../utils/richText";
 
 const MOODS = [
   { key: "happy", icon: "sentiment_satisfied", label: "Happy" },
@@ -77,6 +78,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
   const navigate = useNavigate();
   const location = useLocation();
   const photoInputRef = useRef(null);
+  const entryTextRef = useRef(null);
   const pendingDraftRef = useRef(location.state?.entryDraft ? location.state : null);
 
   const [book, setBook] = useState(null);
@@ -126,6 +128,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
   const [shareToken, setShareToken] = useState(null);
   const [shareCanEdit, setShareCanEdit] = useState(false);
   const [confirmDeleteBook, setConfirmDeleteBook] = useState(false);
+  const [confirmDeletePage, setConfirmDeletePage] = useState(null);
   const [pendingAction, setPendingAction] = useState(null); // fn to run after unsaved prompt
   const [toast, setToast] = useState(null);
   const [syncedLayout, setSyncedLayout] = useState(null);
@@ -606,8 +609,30 @@ export default function EditorPage({ sharedToken = null } = {}) {
     }
   };
 
+  const handleToggleBold = () => {
+    const el = entryTextRef.current;
+    const start = el?.selectionStart ?? editText.length;
+    const end = el?.selectionEnd ?? start;
+    const { nextValue, nextStart, nextEnd } = toggleBoldInSelection(editText, start, end);
+    setEditText(nextValue);
+    requestAnimationFrame(() => {
+      const target = entryTextRef.current;
+      if (target) {
+        target.focus();
+        target.setSelectionRange?.(nextStart, nextEnd);
+      }
+    });
+  };
+
+  const requestDeletePage = (pid) => {
+    if (busyAction || !pid) return;
+    const target = pages.find((p) => p.id === pid) || { id: pid };
+    setConfirmDeletePage(target);
+  };
+
   const handleSoftDeletePage = async (pid) => {
-    if (busyAction) return;
+    if (busyAction || !pid) return;
+    setConfirmDeletePage(null);
     setBusyAction("delete");
     setBusyLabel("Deleting entry...");
     try {
@@ -1199,7 +1224,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
               targetFlipRequest={targetFlipRequest}
               activePageId={panelMode === "entry" ? selectedPageId : null}
               readOnly={isPreviewMode}
-              onDeletePage={handleSoftDeletePage}
+              onDeletePage={requestDeletePage}
               onSelectPage={handleSelectPageFromFlipbook}
               onLayoutChange={handleLayoutChange}
               onFlipIndexChange={(idx, items) => {
@@ -1299,7 +1324,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
                 <button
                   type="button"
                   disabled={Boolean(busyAction)}
-                  onClick={() => handleSoftDeletePage(selectedPage.id)}
+                  onClick={() => requestDeletePage(selectedPage.id)}
                   className="text-light-error font-label text-label-sm hover:underline disabled:opacity-50"
                 >
                   {busyAction === "delete" ? "Deleting..." : "Delete"}
@@ -1606,22 +1631,42 @@ export default function EditorPage({ sharedToken = null } = {}) {
                 </div>
               </div>
 
-              <label className="flex flex-col gap-1 flex-1 min-h-[110px]">
-                <span className="font-label text-label-sm text-light-on-surface-variant flex items-center justify-between gap-2">
-                  <span>Entry text</span>
-                  <span className="font-normal text-[11px] opacity-80">
-                    Optional — leave empty to write later
-                  </span>
-                </span>
+              <div className="flex flex-col gap-1 flex-1 min-h-[110px]">
+                <div className="font-label text-label-sm text-light-on-surface-variant flex items-center justify-between gap-2">
+                  <label htmlFor="entry-text-input">Entry text</label>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-normal text-[11px] opacity-80 hidden xl:inline">
+                      Optional — write later
+                    </span>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={handleToggleBold}
+                      aria-label="Bold (Ctrl+B)"
+                      title="Bold selected text (Ctrl+B)"
+                      className="inline-flex items-center justify-center px-1.5 py-0.5 rounded border border-light-outline-variant bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high font-bold text-[12px]"
+                    >
+                      B
+                    </button>
+                  </div>
+                </div>
                 <textarea
+                  id="entry-text-input"
+                  ref={entryTextRef}
                   rows={5}
                   value={editText}
                   onChange={(e) => setEditText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+                      e.preventDefault();
+                      handleToggleBold();
+                    }
+                  }}
                   placeholder="What happened today?"
                   style={{ fontFamily: `'${book.font || "Caveat"}', cursive` }}
                   className="w-full flex-1 px-3 py-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-handwriting-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary"
                 />
-              </label>
+              </div>
 
               <label className="flex flex-col gap-1">
                 <span className="font-label text-label-sm text-light-on-surface-variant">
@@ -2052,6 +2097,52 @@ export default function EditorPage({ sharedToken = null } = {}) {
                 className="px-4 py-1.5 rounded-md border border-light-outline-variant font-label text-label-lg"
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Entry Confirmation Popup */}
+      {confirmDeletePage && (
+        <div
+          className="fixed inset-0 z-40 bg-black/40 flex items-center justify-center p-4"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="Confirm entry deletion"
+        >
+          <div className="w-full max-w-sm bg-light-surface-container-low border border-light-outline-variant rounded p-6 shadow-xl flex flex-col gap-4">
+            <h2 className="font-title text-title-lg text-light-on-surface">
+              Delete this entry?
+            </h2>
+            <p className="font-body text-body-md text-light-on-surface-variant">
+              {confirmDeletePage.date
+                ? `Are you sure you want to delete entry "${confirmDeletePage.date}"? You can still undo right after deleting.`
+                : "Are you sure you want to delete this page? You can still undo right after deleting."}
+            </p>
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmDeletePage(null)}
+                className="px-4 py-2 rounded-md border border-light-outline-variant font-label text-label-lg"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(busyAction)}
+                onClick={() => handleSoftDeletePage(confirmDeletePage.id)}
+                className="px-4 py-2 rounded-md bg-light-error text-light-on-error font-label text-label-lg disabled:opacity-60 inline-flex items-center gap-2"
+              >
+                {busyAction === "delete" && (
+                  <span
+                    className="material-symbols-outlined text-title-sm animate-spin"
+                    aria-hidden="true"
+                  >
+                    progress_activity
+                  </span>
+                )}
+                <span>{busyAction === "delete" ? "Deleting..." : "Delete entry"}</span>
               </button>
             </div>
           </div>

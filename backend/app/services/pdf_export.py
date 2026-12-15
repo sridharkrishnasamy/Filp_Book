@@ -6,6 +6,7 @@ Updated: 2026-12-11
 
 from io import BytesIO
 from pathlib import Path
+import re
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
@@ -37,13 +38,61 @@ def _load_font(rel_path: str, size: int) -> ImageFont.FreeTypeFont | ImageFont.I
     return ImageFont.load_default()
 
 
-def _handwriting_font(font_name: str, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    mapping = {
-        "Caveat": "caveat/files/caveat-latin-600-normal.woff",
+def _handwriting_font(
+    font_name: str, size: int, *, bold: bool = False
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    regular = {
+        "Caveat": "caveat/files/caveat-latin-500-normal.woff",
         "Patrick Hand": "patrick-hand/files/patrick-hand-latin-400-normal.woff",
         "Kalam": "kalam/files/kalam-latin-400-normal.woff",
     }
-    return _load_font(mapping.get(font_name, mapping["Caveat"]), size)
+    bold_map = {
+        "Caveat": "caveat/files/caveat-latin-700-normal.woff",
+        "Patrick Hand": "patrick-hand/files/patrick-hand-latin-400-normal.woff",
+        "Kalam": "kalam/files/kalam-latin-700-normal.woff",
+    }
+    table = bold_map if bold else regular
+    return _load_font(table.get(font_name, table["Caveat"]), size)
+
+
+_BOLD_SEGMENT_RE = re.compile(r"\*\*([^\n*]+?)\*\*")
+
+
+def _parse_bold_segments(text: str) -> list[tuple[str, bool]]:
+    src = text or ""
+    if "**" not in src:
+        return [(src, False)] if src else [("", False)]
+    parts: list[tuple[str, bool]] = []
+    pos = 0
+    for m in _BOLD_SEGMENT_RE.finditer(src):
+        if m.start() > pos:
+            parts.append((src[pos : m.start()], False))
+        parts.append((m.group(1), True))
+        pos = m.end()
+    if pos < len(src):
+        parts.append((src[pos:], False))
+    return parts or [("", False)]
+
+
+def _draw_rich_line(
+    draw: ImageDraw.ImageDraw,
+    x: int,
+    y: int,
+    line: str,
+    fill: str,
+    regular_font: ImageFont.ImageFont,
+    bold_font: ImageFont.ImageFont,
+) -> None:
+    cx = float(x)
+    for seg_text, is_bold in _parse_bold_segments(line):
+        if not seg_text:
+            continue
+        fnt = bold_font if is_bold else regular_font
+        draw.text((cx, y), seg_text, fill=fill, font=fnt)
+        if is_bold:
+            # Subtle 1px horizontal reinforcement ensures single-weight fonts appear bold cleanly
+            draw.text((cx + 0.8, y), seg_text, fill=fill, font=fnt)
+        cx += draw.textlength(seg_text, font=fnt)
 
 
 def _display_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -237,12 +286,13 @@ def _render_diary_pages(book: dict[str, Any], page: dict[str, Any]) -> list[Imag
     template = book.get("template") or "theme:cream"
     font_name = book.get("font") or "Caveat"
     font_size_key = book.get("font_size") or "normal"
-    body_px = {"small": 19, "normal": 22, "large": 25, "xl": 28}.get(font_size_key, 22)
+    body_px = {"small": 17, "normal": 22, "large": 28, "xl": 34}.get(font_size_key, 22)
     diary_jpg = settings.assets_dir / "diary.jpg"
     use_diary_template = template in {"theme:cream", "theme:handmade"} and diary_jpg.is_file()
 
     bg, fg, sub = _theme_colors(template)
     body_font = _handwriting_font(font_name, body_px)
+    body_bold_font = _handwriting_font(font_name, body_px, bold=True)
     date_font = _handwriting_font(font_name, 26)
     grat_font = _handwriting_font(font_name, 21)
     ui_font = _ui_font(16)
@@ -287,9 +337,10 @@ def _render_diary_pages(book: dict[str, Any], page: dict[str, Any]) -> list[Imag
 
             # Ruled lines start on line 2 (226px, below "Today's Reflections & Memories")
             y = 226
+            line_step = {"small": 26, "normal": 26, "large": 32, "xl": 38}.get(font_size_key, 26)
             for line in chunk_lines:
-                draw.text((body_x, y), line, fill=ink, font=body_font)
-                y += 26
+                _draw_rich_line(draw, body_x, y, line, ink, body_font, body_bold_font)
+                y += line_step
 
             # Attached photos on first chunk (up to 3)
             if idx == 0:
@@ -329,9 +380,10 @@ def _render_diary_pages(book: dict[str, Any], page: dict[str, Any]) -> list[Imag
             draw.line([(48, 92), (PAGE_W - 48, 92)], fill="#DFD3BC", width=2)
 
             y = 112
+            line_step = {"small": 26, "normal": 30, "large": 36, "xl": 42}.get(font_size_key, 30)
             for line in chunk_lines:
-                draw.text((48, y), line, fill=fg, font=body_font)
-                y += 30
+                _draw_rich_line(draw, 48, y, line, fg, body_font, body_bold_font)
+                y += line_step
 
             if idx == 0:
                 p_urls = [u for u in (page.get("photo_urls") or []) if isinstance(u, str) and u]

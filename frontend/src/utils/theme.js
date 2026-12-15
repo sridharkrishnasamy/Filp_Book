@@ -107,10 +107,10 @@ export const FONT_SIZE_OPTIONS = [
 ];
 
 export const BODY_SCALE_MAP = {
-  small: 0.86,
+  small: 0.82,
   normal: 1,
-  large: 1.16,
-  xl: 1.34,
+  large: 1.24,
+  xl: 1.52,
 };
 
 export const COVER_SCALE_MAP = {

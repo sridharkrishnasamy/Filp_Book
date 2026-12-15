@@ -5,6 +5,7 @@
  */
 
 import React, { createContext, useContext } from "react";
+import { renderFormattedText } from "../utils/richText";
 import { BODY_SCALE_MAP, DAY_LETTERS, getPagePhotos } from "../utils/theme";
 
 export const ActivePageContext = createContext(null);
@@ -70,7 +71,8 @@ const DiaryPage = React.forwardRef(function DiaryPage(
   const effectiveSelected =
     isSelected || (Boolean(page?.id) && contextActivePageId === page.id);
   const fontFamily = FONT_FAMILIES[fontName] || FONT_FAMILIES.Caveat;
-  const bodyScale = BODY_SCALE_MAP[fontSize] || 1;
+  const normalizedFontSize = BODY_SCALE_MAP[fontSize] ? fontSize : "normal";
+  const bodyScale = BODY_SCALE_MAP[normalizedFontSize] || 1;
   const gratefulText = page?.grateful ?? bookGrateful ?? "";
   const photos = getPagePhotos(page);
   const usesDiaryImage = template === "theme:cream" || template === "theme:handmade";
@@ -182,7 +184,6 @@ const DiaryPage = React.forwardRef(function DiaryPage(
       <div
         ref={ref}
         className="fb-page handmade"
-        style={{ "--body-scale": bodyScale }}
       >
         <img src="/assets/diary.jpg" alt="" className="page-bg-img" />
         <div className="f date" style={{ fontFamily }}>
@@ -214,8 +215,11 @@ const DiaryPage = React.forwardRef(function DiaryPage(
             contd.
           </div>
         )}
-        <div className="f body" style={{ fontFamily }}>
-          {text}
+        <div
+          className={`f body fb-sz-${normalizedFontSize}`}
+          style={{ fontFamily, "--body-scale": bodyScale }}
+        >
+          {renderFormattedText(text)}
         </div>
         {!isContinuation && photos.length > 0 && (
           <div className="absolute right-[6%] bottom-[14.5%] z-[4] flex items-end gap-1.5">
@@ -321,7 +325,7 @@ const DiaryPage = React.forwardRef(function DiaryPage(
               fontSize: `${Math.round(18 * bodyScale)}px`,
             }}
           >
-            {text}
+            {renderFormattedText(text)}
           </div>
         )}
 
@@ -455,7 +459,7 @@ const DiaryPage = React.forwardRef(function DiaryPage(
           className="leading-[28px] whitespace-pre-wrap break-words"
           style={{ fontFamily, fontSize: `${Math.round(19 * bodyScale)}px` }}
         >
-          {text}
+          {renderFormattedText(text)}
         </p>
 
         {!isContinuation && photos.length > 0 && (

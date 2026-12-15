@@ -6,7 +6,7 @@
 
 import React from "react";
 import { MemoryRouter } from "react-router-dom";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -252,6 +252,9 @@ describe("Flipbook Diary Mockup UI", () => {
     expect(screen.getByLabelText("Thursday")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Delete" }));
+    const delDialog = await screen.findByRole("alertdialog", { name: "Confirm entry deletion" });
+    expect(delDialog).toBeInTheDocument();
+    await user.click(within(delDialog).getByRole("button", { name: "Delete entry" }));
     await waitFor(() => {
       expect(screen.getByText(/Entry deleted \(8s to undo\)/i)).toBeInTheDocument();
     });
@@ -811,5 +814,32 @@ describe("Flipbook Diary Mockup UI", () => {
         expect.objectContaining({ text: "Filling this page later" })
       );
     });
+  });
+
+  it("supports Ctrl+B bold formatting and delete-entry confirmation popup", async () => {
+    const user = userEvent.setup();
+    renderRoute("/books/book-1");
+
+    const textarea = await screen.findByPlaceholderText("What happened today?");
+    await user.clear(textarea);
+    await user.type(textarea, "Today was special");
+    textarea.setSelectionRange(10, 17); // "special"
+    await user.keyboard("{Control>}b{/Control}");
+    expect(textarea).toHaveValue("Today was **special**");
+
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => {
+      const boldNodes = document.querySelectorAll("strong.diary-bold");
+      expect([...boldNodes].some((el) => el.textContent === "special")).toBe(true);
+    });
+
+    // Clicking page delete button opens confirmation dialog; Cancel aborts delete
+    const delButtons = screen.getAllByRole("button", { name: "Delete entry" });
+    await user.click(delButtons[0]);
+    expect(
+      await screen.findByRole("alertdialog", { name: "Confirm entry deletion" })
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(api.deletePage).not.toHaveBeenCalled();
   });
 });

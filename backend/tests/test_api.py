@@ -160,11 +160,17 @@ def test_empty_and_blank_pages_can_be_saved_edited_and_exported(client):
     # User can write into the empty page later
     filled = client.patch(
         f"/api/pages/{blank_id}",
-        json={"date": "28/10/2025", "text": "Written later on blank page"},
+        json={"date": "28/10/2025", "text": "Written **later** on blank page"},
     )
     assert filled.status_code == 200
     assert filled.json()["page"]["date"] == "28/10/2025"
-    assert filled.json()["page"]["text"] == "Written later on blank page"
+    assert filled.json()["page"]["text"] == "Written **later** on blank page"
+
+    # Exporting PDF with bold text & xl font size succeeds cleanly
+    client.patch(f"/api/books/{bid}", json={"font_size": "xl"})
+    bold_pdf = client.get(f"/api/books/{bid}/export-pdf")
+    assert bold_pdf.status_code == 200
+    assert bold_pdf.content[:4] == b"%PDF"
 
     # Can also clear existing page text back to empty
     cleared = client.patch(f"/api/pages/{blank_id}", json={"text": "   ", "date": ""})
