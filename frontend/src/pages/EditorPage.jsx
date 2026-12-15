@@ -208,7 +208,7 @@ export default function EditorPage({ sharedToken = null } = {}) {
 
   const resetEntryForm = useCallback((page) => {
     if (page) {
-      setEditDate(page.date || todayDDMMYYYY());
+      setEditDate(page.date || "");
       setEditDay(page.day ?? null);
       setEditMood(page.mood || "");
       setEditWeather(page.weather || "");
@@ -325,13 +325,17 @@ export default function EditorPage({ sharedToken = null } = {}) {
       const pageNum = idx + 2;
       const p = item.page;
       if (!byPageId.has(p.id)) {
+        const isBlankEntry = p.type === "diary" && !(p.text || "").trim();
         const entry = {
           page: p,
           firstFlipIdx: idx + 1,
           pages: [pageNum],
+          isEmpty: isBlankEntry,
           label:
             p.type === "diary"
-              ? formatSidebarDate(p.date, p.day)
+              ? !p.date && isBlankEntry
+                ? "Blank page"
+                : formatSidebarDate(p.date, p.day)
               : p.type === "image"
               ? "Image page"
               : "Text page",
@@ -349,7 +353,8 @@ export default function EditorPage({ sharedToken = null } = {}) {
       (g) =>
         g.label.toLowerCase().includes(q) ||
         (g.page.text || "").toLowerCase().includes(q) ||
-        (g.page.date || "").toLowerCase().includes(q)
+        (g.page.date || "").toLowerCase().includes(q) ||
+        (g.isEmpty && ("blank".includes(q) || "empty".includes(q)))
     );
   }, [layout.items, entryFilter]);
 
@@ -396,10 +401,6 @@ export default function EditorPage({ sharedToken = null } = {}) {
       });
     }
     if (isEntryDirty) {
-      if (!editText.trim()) {
-        showToast("Please write some entry text.");
-        return false;
-      }
       setBusyAction("entry");
       setBusyLabel(selectedPage ? "Saving entry..." : "Adding entry...");
       setSaveState("Saving...");
@@ -475,6 +476,40 @@ export default function EditorPage({ sharedToken = null } = {}) {
     });
   };
 
+  const handleAddBlankPage = () => {
+    guardAction(async () => {
+      if (busyAction) return;
+      setBusyAction("blank");
+      setBusyLabel("Adding blank page...");
+      setSaveState("Saving...");
+      try {
+        const blankPayload = {
+          date: "",
+          day: null,
+          text: "",
+          mood: null,
+          weather: null,
+          grateful: null,
+        };
+        const res = isSharedMode
+          ? await addSharedDiaryEntry(sharedToken, blankPayload)
+          : await addDiaryEntry(bookId, blankPayload);
+        stayOrJumpToPage(res.page.id, true);
+        await loadBook(false);
+        setPanelMode("entry");
+        setSelectedPageId(res.page.id);
+        setSaveState("Saved");
+        showToast("Blank page added — write in it anytime");
+      } catch (err) {
+        setSaveState("Error");
+        showToast(err.message);
+      } finally {
+        setBusyAction("");
+        setBusyLabel("");
+      }
+    });
+  };
+
   const handleSelectPageFromFlipbook = useCallback(
     (page) => {
       if (!page?.id) return;
@@ -491,10 +526,6 @@ export default function EditorPage({ sharedToken = null } = {}) {
   const handleSaveEntry = async (e) => {
     e?.preventDefault();
     if (busyAction) return;
-    if (!editText.trim()) {
-      showToast("Please write some entry text.");
-      return;
-    }
     const isCreating = !selectedPage;
     setBusyAction("entry");
     setBusyLabel(isCreating ? "Adding entry..." : "Saving entry...");
@@ -1049,6 +1080,11 @@ export default function EditorPage({ sharedToken = null } = {}) {
                     >
                       <span className="truncate">{item.label}</span>
                       <span className="flex items-center gap-1.5 shrink-0">
+                        {item.isEmpty && (
+                          <span className="px-1.5 py-0.2 rounded bg-light-surface-container text-[10px] font-label text-light-on-surface-variant border border-light-outline-variant">
+                            Empty
+                          </span>
+                        )}
                         {item.pages.length > 1 && (
                           <span
                             className="w-2 h-2 rounded-full bg-gold"
@@ -1083,16 +1119,30 @@ export default function EditorPage({ sharedToken = null } = {}) {
               </button>
             </nav>
 
-            <button
-              type="button"
-              onClick={handleStartNewEntry}
-              className="shrink-0 w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md border border-dashed border-light-outline-variant text-light-primary font-label text-label-lg hover:border-light-primary hover:bg-light-surface-container"
-            >
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                add
-              </span>
-              <span>Add entry</span>
-            </button>
+            <div className="shrink-0 grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={handleStartNewEntry}
+                className="w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md border border-dashed border-light-outline-variant text-light-primary font-label text-label-sm hover:border-light-primary hover:bg-light-surface-container"
+              >
+                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                  add
+                </span>
+                <span>Add entry</span>
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(busyAction)}
+                onClick={handleAddBlankPage}
+                title="Leave an empty page to write in later"
+                className="w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md border border-dashed border-light-outline-variant text-light-on-surface-variant font-label text-label-sm hover:border-light-primary hover:text-light-primary hover:bg-light-surface-container disabled:opacity-60"
+              >
+                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                  note_add
+                </span>
+                <span>{busyAction === "blank" ? "Adding..." : "Blank page"}</span>
+              </button>
+            </div>
           </div>
 
           <div className="shrink-0 pt-2 border-t border-light-outline-variant flex items-center justify-between text-light-on-surface-variant">
@@ -1557,8 +1607,11 @@ export default function EditorPage({ sharedToken = null } = {}) {
               </div>
 
               <label className="flex flex-col gap-1 flex-1 min-h-[110px]">
-                <span className="font-label text-label-sm text-light-on-surface-variant">
-                  Entry text
+                <span className="font-label text-label-sm text-light-on-surface-variant flex items-center justify-between gap-2">
+                  <span>Entry text</span>
+                  <span className="font-normal text-[11px] opacity-80">
+                    Optional — leave empty to write later
+                  </span>
                 </span>
                 <textarea
                   rows={5}

@@ -112,12 +112,17 @@ async def apply_book_update(
 async def create_diary_page(
     db: Any, book: dict[str, Any], payload: DiaryEntryCreate
 ) -> dict[str, Any]:
-    parsed_date = _parse_entry_date(payload.date)
-    day = payload.day if payload.day is not None else parsed_date.weekday()
+    if payload.date is not None and not payload.date.strip():
+        date_str: str | None = None
+        day = payload.day
+    else:
+        parsed_date = _parse_entry_date(payload.date)
+        date_str = parsed_date.strftime("%d/%m/%Y")
+        day = payload.day if payload.day is not None else parsed_date.weekday()
     doc: dict[str, Any] = {
         "book_id": book["_id"],
         "type": "diary",
-        "date": parsed_date.strftime("%d/%m/%Y"),
+        "date": date_str,
         "day": day,
         "text": payload.text,
         "mood": payload.mood,

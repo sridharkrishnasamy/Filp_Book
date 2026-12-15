@@ -186,7 +186,7 @@ class BookDetailOut(BaseModel):
 class DiaryEntryCreate(BaseModel):
     date: str | None = None
     day: int | None = Field(default=None, ge=0, le=6)
-    text: str = Field(min_length=1)
+    text: str = Field(default="")
     mood: str | None = None
     weather: str | None = None
     grateful: str | None = Field(default=None, max_length=110)
@@ -194,8 +194,6 @@ class DiaryEntryCreate(BaseModel):
     @field_validator("text")
     @classmethod
     def clean_text(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("Entry text cannot be empty")
         return v.strip()
 
     @field_validator("grateful")
@@ -239,8 +237,6 @@ class PageUpdate(BaseModel):
     def clean_text(cls, v: str | None) -> str | None:
         if v is None:
             return None
-        if not v.strip():
-            raise ValueError("Entry text cannot be empty")
         return v.strip()
 
     @field_validator("mood")

@@ -122,10 +122,60 @@ def test_import_preview_duplicate_prevention_and_manual_entry(client):
     assert manual.json()["page"]["day"] == 6
     assert manual.json()["page"]["grateful"] == "Quiet Sunday"
 
-    # Invalid manual entry returns 422
+    # Invalid manual date format still returns 422
     bad_manual = client.post(
         f"/api/books/{bid}/diary",
-        json={"date": "2025-10-26", "text": "   "},
+        json={"date": "not-a-date", "text": "Valid body"},
+    )
+    assert bad_manual.status_code == 422
+
+
+def test_empty_and_blank_pages_can_be_saved_edited_and_exported(client):
+    bid = client.post("/api/books", json={"title": "Blank Book", "author": "Sriii"}).json()["id"]
+
+    # Dated empty entry can be created
+    empty_dated = client.post(
+        f"/api/books/{bid}/diary",
+        json={"date": "2025-10-27", "text": ""},
+    )
+    assert empty_dated.status_code == 201
+    assert empty_dated.json()["page"]["date"] == "27/10/2025"
+    assert empty_dated.json()["page"]["text"] == ""
+
+    # Undated blank page can be created
+    empty_blank = client.post(
+        f"/api/books/{bid}/diary",
+        json={"date": "", "day": None, "text": "   "},
+    )
+    assert empty_blank.status_code == 201
+    blank_id = empty_blank.json()["page"]["id"]
+    assert empty_blank.json()["page"]["date"] is None
+    assert empty_blank.json()["page"]["text"] == ""
+
+    # User can export a book containing empty pages as PDF cleanly
+    pdf_res = client.get(f"/api/books/{bid}/export-pdf")
+    assert pdf_res.status_code == 200
+    assert pdf_res.content[:4] == b"%PDF"
+
+    # User can write into the empty page later
+    filled = client.patch(
+        f"/api/pages/{blank_id}",
+        json={"date": "28/10/2025", "text": "Written later on blank page"},
+    )
+    assert filled.status_code == 200
+    assert filled.json()["page"]["date"] == "28/10/2025"
+    assert filled.json()["page"]["text"] == "Written later on blank page"
+
+    # Can also clear existing page text back to empty
+    cleared = client.patch(f"/api/pages/{blank_id}", json={"text": "   ", "date": ""})
+    assert cleared.status_code == 200
+    assert cleared.json()["page"]["text"] == ""
+    assert cleared.json()["page"]["date"] is None
+
+    # Invalid manual date format still returns 422
+    bad_manual = client.post(
+        f"/api/books/{bid}/diary",
+        json={"date": "not-a-date", "text": "Valid body"},
     )
     assert bad_manual.status_code == 422
 

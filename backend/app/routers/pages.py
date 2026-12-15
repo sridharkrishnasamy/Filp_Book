@@ -62,11 +62,14 @@ async def apply_page_update(
     data = payload.model_dump(exclude_unset=True)
     upd: dict[str, Any] = {}
 
-    if "date" in data and data["date"] is not None:
-        parsed = _parse_page_date(data["date"])
-        upd["date"] = parsed.strftime("%d/%m/%Y")
-        if "day" not in data and not payload.clear_day:
-            upd["day"] = parsed.weekday()
+    if "date" in data:
+        if data["date"] is None or not str(data["date"]).strip():
+            upd["date"] = None
+        else:
+            parsed = _parse_page_date(data["date"])
+            upd["date"] = parsed.strftime("%d/%m/%Y")
+            if "day" not in data and not payload.clear_day:
+                upd["day"] = parsed.weekday()
 
     if payload.clear_day:
         upd["day"] = None

@@ -739,4 +739,77 @@ describe("Flipbook Diary Mockup UI", () => {
     expect(await screen.findByText("Public Memory")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /sign in to your diary/i })).not.toBeInTheDocument();
   });
+
+  it("allows leaving empty or blank pages and writing into them later", async () => {
+    const user = userEvent.setup();
+    const pagesState = [
+      {
+        id: "p-1",
+        book_id: "book-blank",
+        type: "diary",
+        date: "14/12/2026",
+        day: 0,
+        text: "Initial entry",
+      },
+    ];
+    api.getBook.mockImplementation(async () => ({
+      book: {
+        id: "book-blank",
+        title: "Empty Test",
+        author: "Sriii",
+        grateful: "",
+        template: "theme:cream",
+        font: "Caveat",
+        page_count: pagesState.length,
+      },
+      pages: [...pagesState],
+    }));
+    api.addDiaryEntry.mockImplementation(async (_bid, payload) => {
+      const created = {
+        id: `p-${pagesState.length + 1}`,
+        book_id: "book-blank",
+        type: "diary",
+        date: payload.date ? payload.date : null,
+        day: payload.day ?? null,
+        text: payload.text || "",
+      };
+      pagesState.push(created);
+      return { ok: true, page: created };
+    });
+    api.updatePage.mockImplementation(async (pid, payload) => {
+      const idx = pagesState.findIndex((p) => p.id === pid);
+      const updated = {
+        ...pagesState[idx],
+        date: payload.date || null,
+        text: payload.text ?? "",
+      };
+      pagesState[idx] = updated;
+      return { ok: true, page: updated };
+    });
+
+    renderRoute("/books/book-blank");
+    const blankBtn = await screen.findByRole("button", { name: /blank page/i });
+    await user.click(blankBtn);
+
+    await waitFor(() => {
+      expect(api.addDiaryEntry).toHaveBeenCalledWith(
+        "book-blank",
+        expect.objectContaining({ date: "", day: null, text: "" })
+      );
+    });
+    expect(await screen.findByText("Empty")).toBeInTheDocument();
+    expect((await screen.findAllByText("Blank page")).length).toBeGreaterThanOrEqual(2);
+
+    // User writes into that empty page later
+    const textarea = screen.getByPlaceholderText("What happened today?");
+    await user.type(textarea, "Filling this page later");
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    await waitFor(() => {
+      expect(api.updatePage).toHaveBeenCalledWith(
+        "p-2",
+        expect.objectContaining({ text: "Filling this page later" })
+      );
+    });
+  });
 });
